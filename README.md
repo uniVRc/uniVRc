@@ -3,153 +3,106 @@
 <p align="center">
   <img src="https://raw.githubusercontent.com/uniVRc/uniVRc/main/icon.png" width="128" height="128" alt="uniVRc Logo" />
   <br>
-  <b>The official developer extension for the uniVRc (.vr) Hardware Description Language</b>
+  <b>Official VS Code extension for the uniVRc (.vr) Hardware Description Language</b>
 </p>
 
 <p align="center">
   <img src="https://img.shields.io/badge/Language-uniVRc-orange.svg" alt="uniVRc" />
   <img src="https://img.shields.io/badge/Parser-ANTLR4-blue.svg" alt="ANTLR4" />
   <img src="https://img.shields.io/badge/VS%20Code-1.60%2B-007ACC.svg" alt="VS Code" />
-  <img src="https://img.shields.io/badge/Snippets-45%20Hardware%20Templates-success.svg" alt="Snippets" />
+  <img src="https://img.shields.io/badge/Snippets-13%20Templates-success.svg" alt="Snippets" />
 </p>
 
 ---
 
-## About uniVRc
+## Supported Language Features
 
-**uniVRc** (pronounced *Universe* / *Uni-VR-C*, with the `.vr` file extension) is a modern, unified hardware description language engineered for digital system design, high-level synthesis, and hardware verification.
+- **Modules & Ports:** Mandatory `@MODULE` header (multiple modules allowed per file). Every port requires `in` or `out`; type and optional 1D array dimension (`name[N]`) are supported.
+- **Types & Arrays:** `int`, `bool`, `unsigned` / `unsigned<POS_INT>`, `signed` / `signed<POS_INT>`, and at most **1D** arrays (`type name[POS_INT]`).
+- **Literals & Comments:** Positive integers (`POS_INT: [1-9][0-9]*`) for widths, array sizes, and replication counts; non-negative integers (`[0-9]+`); boolean literals (`true`, `false`); comments (`//`, `#`, `/* ... */`).
+- **Assignments & Inc/Dec:**
+  - Simple assignment (`=`) to identifiers, 1D array elements (`arr[i]`), bit-slices (`x[hi:lo]`), or concatenation targets (`${hi, lo}`).
+  - Augmented assignments (`+=`, `-=`) and postfix `x++`/`x--` on scalar/indexed/sliced targets only (statement / `for` step).
+- **Non-Negative Indices & 1D Limit:** Negative indices (`a[-1]`, `a[7:-1]`), 2D array declarations, and `a[0][1]` indexing are rejected (`a[i][7:0]` is allowed).
+- **Concatenation & Replication:** `${a, b, ...}` and `n{a}`.
+- **Control Flow:**
+  - `if` / `elif` / `else`
+  - `switch (expr) { case (v1, v2) { ... } default { ... } }`
+  - Range `for`: `for (i in (start, end)) { ... }`
+  - C-style `for`: `for (init; cond; step) { ... }` (supports `varDecl` in `init` and `++`/`--`/augmented ops in `step`)
+  - `while (cond) { ... }`
+- **Operators (highest to lowest precedence):**
+  1. Bit-slice & indexing: `a[hi:lo]`, `a[i]`
+  2. Unary: `+`, `-`, `~`, `!`
+  3. Arithmetic: `*`, `/`, `%` then `+`, `-`
+  4. Shift: `<<`, `>>`
+  5. Relational & Equality: `<=`, `>=`, `<`, `>` then `==`, `!=`
+  6. Bitwise: `&`, `^`, `|`
+  7. Logical: `&&`, `||`
+  8. Ternary: `cond ? a : b`
+- **Built-ins:** `min(a, b)`, `max(a, b)`, `abs(x)`.
+- **Reserved Keywords:** Keywords cannot be used as variable names.
 
-uniVRc bridges the gap between algorithmic expressive power and efficient hardware architecture, providing software developers and hardware engineers with high-productivity abstractions alongside cycle-by-cycle hardware control:
+### Example
 
-- **Bit-Exact Hardware Primitives**: Native support for arbitrary bit-width integers (`unsigned<W>`, `signed<W>`), fixed-point numerics (`fxp<W,F>`), standard RTL signals (`wire`, `reg`), and hardware streaming channels (`stream<T>`, `fifo<T>`).
-- **Hardware Verification & Testbenches**: First-class `@TESTBENCH` blocks, hardware assertions (`assert`), simulation delays (`delay`), and diagnostic printing for rapid verification.
-- **Pipelining & Scheduling Directives**: Algorithmic pragmas (`@PIPE(II=1)`, `@UNROLL`, `@TRIPCOUNT`, `@LOOP_FLATTEN`, `@DEPENDENCE`) that directly guide scheduling algorithms and microarchitectural synthesis.
-- **Conflict-Free Memory Banking**: High-level memory partitioning directives (`@PARTITION(type="cyclic|block|complete")`, `@RESHAPE`, `@BIND_STORAGE(type="ram_2p", impl="bram")`) enabling maximum parallel throughput for multi-dimensional arrays.
-- **Resource Binding & Interface Protocols**: Explicit binding of arithmetic operations to dedicated hardware units (`@BIND_OP(op="mul", impl="dsp")`), and automatic generation of standard bus interfaces (`@INTERFACE(mode="axis|s_axilite|ap_none")`).
-- **Concurrent Processes**: Support for synchronous sequential processes (`@THREAD` with `@RESET` and `@TRIG(posedge clk)`), combinational logic, and structured finite state machines (FSM).
+```univrc
+@MODULE
+BytePacker(
+    in unsigned<8> hi,
+    in unsigned<8> lo,
+    in unsigned<16> word_in,
+    out unsigned<16> packed
+) {
+    packed = ${hi, lo};
+    unsigned<8> upper = word_in[15:8];
+    packed[7:0] = upper;
 
----
-
-## Prerequisites
-
-To enable real-time syntax checking, AST diagnostics, and graph visualization, the following dependencies are required:
-
-### 1. Python 3.8+
-Make sure Python is installed and available in your system `PATH` (or configured via `univrc.pythonPath` in VS Code settings).
-- Verify via terminal:
-  ```bash
-  python --version
-  # or
-  python3 --version
-  ```
-
-### 2. ANTLR4 Python Runtime (Required)
-Install the official ANTLR4 Python 3 runtime library:
-```bash
-pip install antlr4-python3-runtime
+    for (int i = 0; i < 4; i++) {
+        packed += 1;
+    }
+}
 ```
-> **Note for Linux / Ubuntu / WSL2**: If your system Python uses externally managed environments (PEP 668), run:
-> ```bash
-> pip install --break-system-packages antlr4-python3-runtime
-> ```
-> or install it inside your active virtual environment (`.venv`).
-
-### 3. Graphviz (Optional - for CDFG/CFG Visualizer)
-Graphviz is only needed if you wish to render graphical Control Data Flow Graphs (CDFG) and Control Flow Graphs (CFG) inside the interactive visualizer webview:
-- **Ubuntu / Debian / WSL**:
-  ```bash
-  sudo apt update && sudo apt install -y graphviz
-  ```
-- **Windows**:
-  ```bash
-  winget install Graphviz.Graphviz
-  # or
-  choco install graphviz
-  ```
-- **macOS**:
-  ```bash
-  brew install graphviz
-  ```
 
 ---
 
-## Features
+## Extension Features
 
-### Real-Time ANTLR4 Syntax Diagnostics & Linter
-- **Live ANTLR4 Parsing**: Powered by the native ANTLR4 parser engine (`UniVRc.g4`) running in real-time.
-- **Inline Error Squiggles**: Instant red squiggly underlines on syntax errors with line and column precision.
-- **VS Code Problems Panel (`Ctrl + Shift + M`)**: Full diagnostic reporting in the Problems view with one-click navigation to error locations.
-- **Status Bar Indicator**:
-  - `$(check) uniVRc: Valid` when error-free.
-  - `$(error) uniVRc: N error(s)` when errors are detected (click to open Problems panel).
-- **Manual Trigger**: Run `Ctrl + Shift + P` -> `uniVRc: Check Syntax of Active File`.
-
-### Dedicated "VR" File Icon Theme
-- Authentic geometric orange **VR** logo for all `*.vr` and `*.VR` files.
-- **How to enable**: Press `Ctrl + Shift + P` -> type `Preferences: File Icon Theme` -> select **`uniVRc File Icons`**.
-
-### Interactive CDFG & Schedule Visualizer
-- **Multi-View Dashboard**: Inspect Control Data Flow Graphs (CDFG), Control Flow Graphs (CFG), AST trees, memory hazard edges, and cycle-by-cycle schedules directly inside VS Code.
-- **How to open**:
-  - Click the **Graph Icon** in the top-right editor title bar.
-  - Right-click anywhere in a `.vr` file -> **uniVRc: Show CDFG & Schedule Visualization**.
-  - Or press `Ctrl + Shift + P` -> **uniVRc: Show CDFG & Schedule Visualization**.
-
-### Hover Tooltips & Documentation
-- Hover over any pragma (`@PIPE`, `@PARTITION`, `@MODULE`, `@BIND_OP`, etc.), bit-exact type (`unsigned<W>`, `fxp<W,F>`, `wire`), or operator (`:=`, `+:`, `<&`) to view instant Markdown documentation, explanations, and usage examples.
-
-### Document Symbols & Outline
-- Full integration with VS Code's **Outline** view and **Breadcrumbs**.
-- Instantly browse and jump to Modules, Threads, Functions, Structs, and Enums.
-
-### Auto-Formatter
-- Automatically formats and cleans up `.vr` code using `Shift + Alt + F` or Format Document:
-  - Smart indentation for `{}` blocks and `switch/case` statements.
-  - Standardizes spacing around operators (`:=`, `=`, `==`, `!=`, `<=`, `>=`).
-  - Cleans up trailing whitespace and collapses redundant empty lines.
-
-### Go to Definition (`F12`) & Rename Symbol (`F2`)
-- Instantly jump to declarations of variables, ports, registers, parameters, functions, structs, and enums using `F12` or `Ctrl + Click`.
-- Safely rename symbols across the entire document using `F2`.
-
-### Code Snippets
-Catalog of 45 production-ready boilerplate templates triggered by typing the prefix and hitting `Tab`:
-- **Architecture**: `mod` (Hardware Module), `mod_axis` (AXI-Stream Interface), `mod_axilite` (AXI-Lite Slave), `inst` (Submodule Instantiation), `param` (Generics/Parameters).
-- **Sequential Logic & FSM**: `thread_sync` (Clocked Process with Reset), `thread_comb` (Combinational Process), `fsm_3state` (3-State Moore/Mealy FSM), `shift_reg` (Pipelined Shift Register), `counter` (Hardware Up-Counter).
-- **Optimization Pragmas**: `pipe` (`@PIPE(II=1)`), `unroll`, `tripcount`, `flatten`, `dependence`, `part_cyclic`, `part_block`, `part_complete`, `mem_bram`, `bind_dsp`, `bind_storage`, `dataflow`, `inline`.
-- **Loops & Branches**: `for_pipe`, `for_c`, `for_range`, `for_set`, `for_2d`, `while`, `repeat`, `switch_case`, `if_elif`.
-- **Types & Channels**: `wire`, `reg`, `fxp`, `stream`, `fifo`, `struct`, `enum`, `typedef`.
-- **DSP & Verification**: `fir_filter` (FIR Filter Kernel with MAC), `matmul_kernel` (2D Matrix Multiply), `func`, `testbench` (Simulation Testbench), `assert_stmt`.
-- **Bit Operations & Slicing**: `concat`, `rep`, `slice_plus`, `slice_minus`, `cast`.
+- **Real-Time ANTLR4 Diagnostics:** Validates `.vr` files on open, edit (400ms debounce), save, and settings change; displays errors with `[uniVRc]` in the `Problems` panel and status in the status bar (`uniVRc: Valid` / `uniVRc: N error(s)`).
+- **Syntax Highlighting:** Highlights comments, `@MODULE`, integer & boolean literals, `if`/`elif`/`else`/`switch`/`case`/`default`/`for`/`while`, `in`/`out`, types, built-ins, augmented/logical/bitwise/arithmetic/concat operators, and calls.
+- **File Icon Theme:** Dedicated `uniVRc File Icons` theme for `.vr` / `.VR` files.
+- **Document Outline (Symbols):** Lists all modules in a file along with their ports and local variable declarations (single-line, multi-line, and 1D arrays).
+- **Token-Aware Auto-Formatter (`Shift+Alt+F`):** Indents `{ }` and `( )` blocks, normalizes spacing around tokens, operators (`+=`, `-=`, `&&`, `||`, `=`, etc.), bit-slices (`x[15:8]`), concatenation (`${hi, lo}`, `4{hi}`), `++`/`--`, and types (`signed<16> x`), keeps comments untouched, and preserves blank lines and `CRLF`/`LF` endings.
+- **Hover Documentation:** Docs and examples for `@MODULE`, `in`/`out`, `int`/`bool`/`unsigned`/`signed`, `true`/`false`, `=`, `if`/`elif`/`else`/`switch`/`case`/`default`/`for`/`while`, `$`, and `min`/`max`/`abs`.
+- **Go to Definition (`F12` / `Ctrl+Click`):** Jumps to port, variable, and module declarations in the active file.
+- **Rename Symbol (`F2`):** Safely renames identifiers in the active file (skips keywords and comments).
+- **13 Code Snippets:** `mod`, `if`, `elif`, `ifelse`, `switch`, `while`, `for`, `forc`, `concat`, `rep`, `min`, `max`, `abs`.
 
 ---
 
-## Configuration Settings
+## Cross-Platform Compatibility & Prerequisites
 
-You can customize the extension via VS Code Settings (`Ctrl + ,`):
+Works on **Windows**, **WSL**, **Linux**, and **macOS**.
+
+1. **Python 3.8+**
+   Auto-detected automatically (`python3`/`python` on Linux/WSL/macOS, `python`/`py`/`python3` on Windows). Optionally override via `univrc.pythonPath`.
+2. **ANTLR4 Python Runtime (Required for diagnostics)**
+   ```bash
+   pip install antlr4-python3-runtime
+   ```
+   On Ubuntu/WSL with externally managed Python (PEP 668):
+   ```bash
+   pip install --break-system-packages antlr4-python3-runtime
+   ```
+
+---
+
+## Commands & Settings
+
+| Command | Description |
+| :--- | :--- |
+| `uniVRc: Check Syntax of Active File` | Manually re-runs syntax validation on the active `.vr` file |
 
 | Setting | Default | Description |
 | :--- | :--- | :--- |
-| `univrc.pythonPath` | `"python"` | Path or command name for the Python executable (e.g. `"python3"`, `"/usr/bin/python3"`, or a virtual environment path). |
-| `univrc.enableSyntaxAnalysis` | `true` | Enable or disable real-time background ANTLR4 syntax analysis and inline error reporting. |
-
----
-
-## Installation
-
-### Installing from VSIX Package
-The extension is packaged as a standalone `.vsix` file:
-```text
-univrc-0.4.0.vsix
-```
-
-1. In VS Code, open the Extensions view (`Ctrl + Shift + X`).
-2. Click the `...` menu at the top right of the Extensions panel.
-3. Select **Install from VSIX...** and choose `univrc-0.4.0.vsix`.
-
-*(Alternatively, run from terminal)*:
-```bash
-code --install-extension univrc-0.4.0.vsix
-```
-
-> **WSL & Remote Containers**: This extension is configured with `["workspace", "ui"]` support, meaning it runs seamlessly both in local Windows/macOS/Linux environments and inside Remote WSL workspaces.
+| `univrc.enableSyntaxAnalysis` | `true` | Enable real-time ANTLR4 syntax analysis for `.vr` files |
+| `univrc.pythonPath` | `""` | Optional Python interpreter path (empty = auto-detect) |

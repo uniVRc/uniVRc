@@ -5,181 +5,598 @@ const path = require('path');
 let diagnosticCollection;
 let statusBarItem;
 let debounceTimer;
-let currentVisualizerPanel = null;
+let cachedPythonCmd = null;
 
 // ============================================================================
-// 1. Hover Documentation Knowledge Base
+// 1. Hover Documentation Knowledge Base (uniVRc)
 // ============================================================================
 const HOVER_DOCS = {
-    // --- Pragmas & Directives ---
     '@MODULE': {
-        title: '@MODULE — Hardware Entity / Top-Level IP',
-        desc: 'Defines a synthesizable hardware entity or submodule with ports and generics. Corresponds to a Verilog/SystemVerilog `module`.',
-        example: '@MODULE\n@PARAM(DATA_WIDTH = 32)\nMyFilter(in unsigned<32> clk, in bool rst_n, out unsigned<32> data_out) { ... }'
+        title: '@MODULE — Hardware Module Declaration',
+        desc: 'Mandatory prefix that declares a `uniVRc` module with `in`/`out` ports. Multiple modules are allowed per file.',
+        example: '@MODULE\nMyDesign(in unsigned<16> a, in unsigned<16> b, out unsigned<16> y) {\n    int s = a + b;\n    y = s;\n}'
     },
-    '@PARAM': {
-        title: '@PARAM — Hardware Generics & Parameters',
-        desc: 'Declares synthesis-time hardware parameters (bit-widths, buffer depths, tap counts). Can have default values.',
-        example: '@PARAM(DATA_WIDTH = 32, FIFO_DEPTH = 16, TAPS = 8)'
+    'in': {
+        title: 'in — Input Port / Range Keyword',
+        desc: 'Declares an input port on a module, or iterates over a range in `for (i in (a, b)) { ... }`.',
+        example: 'in unsigned<16> data_in'
     },
-    '@THREAD': {
-        title: '@THREAD — Concurrent Process / Process Kernel',
-        desc: 'Declares a concurrent hardware execution block. When combined with `@WHEN` and `@RESET`, synthesizes to a clocked synchronous process.',
-        example: '@WHEN(posedge clk) @RESET(rst_n) @THREAD\nvoid state_update() { ... }'
+    'out': {
+        title: 'out — Output Port',
+        desc: 'Declares an output port on a module.',
+        example: 'out unsigned<16> data_out'
     },
-    '@WHEN': {
-        title: '@WHEN — Sensitivity & Clock Edge Causality',
-        desc: 'Specifies the triggering event / clock sensitivity for a thread. Supports `posedge` and `negedge` qualifiers.',
-        example: '@WHEN(posedge clk) @RESET(rst_n) @THREAD'
+    'int': {
+        title: 'int — Integer Type',
+        desc: 'Simple integer variable or port type.',
+        example: 'int count = 0;'
     },
-    '@RESET': {
-        title: '@RESET — Hardware Reset Signal',
-        desc: 'Defines the reset line and polarity for sequential state registers in a `@THREAD`.',
-        example: '@RESET(rst_n) // Evaluates !rst_n as active-low reset'
+    'bool': {
+        title: 'bool — Boolean Type',
+        desc: '1-bit boolean signal or flag.',
+        example: 'bool flag = true;'
     },
-    '@FUNC': {
-        title: '@FUNC — Pure Algorithmic Function',
-        desc: 'Defines a synthesizable algorithmic function. Can be synthesized into a scheduled datapath or inlined into caller logic.',
-        example: '@FUNC\nunsigned<32> mac(unsigned<32> a, unsigned<32> b, unsigned<32> c) {\n    return a * b + c;\n}'
-    },
-    '@PIPE': {
-        title: '@PIPE — Loop Pipelining Pragma',
-        desc: 'Enables fine-grained loop pipelining with target Initiation Interval (`II`). `II=1` means a new loop iteration starts every single clock cycle.',
-        example: 'for (int i = 0; i < N; i++) {\n    @PIPE(II=1)\n    sum = sum + arr[i];\n}'
-    },
-    '@UNROLL': {
-        title: '@UNROLL — Loop Unrolling Pragma',
-        desc: 'Unrolls loop iterations into parallel spatial hardware compute units. `factor=N` replicates datapath hardware N times.',
-        example: '@UNROLL(factor=4)\nfor (int i = 0; i < 16; i++) { ... }'
-    },
-    '@TRIPCOUNT': {
-        title: '@TRIPCOUNT — Loop Iteration Bounds',
-        desc: 'Informs the HLS scheduler about execution bounds (`min`, `max`, `avg`) for static scheduling, latency estimation, and resource allocation.',
-        example: '@TRIPCOUNT(min=8, max=64, avg=32)'
-    },
-    '@PARTITION': {
-        title: '@PARTITION — Multi-Bank Memory Partitioning',
-        desc: 'Partitions an array into multiple independent physical RAM banks or registers to eliminate multi-port access memory stalls.\n- `cyclic`: Alternates elements cyclically across banks.\n- `block`: Splits contiguous chunks into banks.\n- `complete`: Decomposes array into discrete registers.',
-        example: '@PARTITION(type="cyclic", factor=4, dim=1)\nunsigned<32> buffer[16];'
-    },
-    '@MEM': {
-        title: '@MEM — Dedicated RAM Storage Binding',
-        desc: 'Specifies physical memory architecture attributes: port count (1 or 2), number of banks, and read latency in cycles.',
-        example: '@MEM(ports=2, banks=4, latency=1)\nunsigned<32> coefficient_rom[8];'
-    },
-    '@REG': {
-        title: '@REG — Explicit State Register Allocation',
-        desc: 'Forces the HLS compiler to bind the variable to a hardware flip-flop register instead of transient combinational wire.',
-        example: '@REG unsigned<32> delay_pipe[4];'
-    },
-    '@BIND_OP': {
-        title: '@BIND_OP — Arithmetic Resource Core Binding',
-        desc: 'Binds arithmetic operations to specific silicon hardware cores (e.g. `dsp` vs `fabric` LUTs).',
-        example: '@BIND_OP(op="mul", impl="dsp")\nunsigned<32> prod = a * b;'
-    },
-    '@BIND_STORAGE': {
-        title: '@BIND_STORAGE — Memory Primitive Core Binding',
-        desc: 'Binds arrays to specific memory blocks (`bram`, `uram`, `lutram`).',
-        example: '@BIND_STORAGE(type="ram_2p", impl="bram")\nint memory_table[1024];'
-    },
-    '@INTERFACE': {
-        title: '@INTERFACE — Hardware Bus Interface Protocol',
-        desc: 'Synthesizes ports into standard hardware protocols: `s_axilite` (memory-mapped registers), `axis` (streaming with valid/ready), `ap_none`, `m_axi`.',
-        example: '@INTERFACE(mode="axis") in unsigned<32> in_data'
-    },
-    '@DEPENDENCE': {
-        title: '@DEPENDENCE — Memory Disambiguation Hint',
-        desc: 'Instructs the HLS scheduler to ignore false loop dependencies (e.g. RAW/WAR hazards across array indices).',
-        example: '@DEPENDENCE(variable="tap_delay_line", type="inter", direction="RAW", false=true)'
-    },
-    '@LOOP_FLATTEN': {
-        title: '@LOOP_FLATTEN — Nested Loop Flattening',
-        desc: 'Flattens nested multi-dimensional loops into a single pipelined loop without cycle penalties between iterations.',
-        example: '@LOOP_FLATTEN\nfor (int i = 0; i < R; i++)\n    for (int j = 0; j < C; j++) { ... }'
-    },
-    '@DATAFLOW': {
-        title: '@DATAFLOW — Task-Level Pipelining',
-        desc: 'Enables task-level concurrency across sequential kernels connected via FIFO or streaming channels.',
-        example: '@DATAFLOW\nkernel_producer();\nkernel_consumer();'
-    },
-    '@INLINE': {
-        title: '@INLINE — Function Boundary Inlining',
-        desc: 'Inlines function logic directly into the caller module to eliminate call overhead and optimize cross-boundary logic.',
-        example: '@FUNC\n@INLINE\nunsigned<32> fast_clamp(...) { ... }'
-    },
-    '@TESTBENCH': {
-        title: '@TESTBENCH — Simulation Testbench Environment',
-        desc: 'Declares an untimed or cycle-based simulation testbench block for functional verification.',
-        example: '@TESTBENCH\nFilterTB() {\n    // Stimulus and clock generation\n}'
-    },
-
-    // --- Types ---
     'unsigned': {
-        title: 'unsigned<W> — Bit-Exact Unsigned Integer',
-        desc: 'Synthesizes an unsigned integer with exact hardware bit-width `W` (e.g. `unsigned<12>` creates a 12-bit bus).',
-        example: 'unsigned<32> data_word = 32\'hFFFF;'
+        title: 'unsigned / unsigned<W> — Unsigned Integer',
+        desc: 'Unsigned integer with optional explicit bit-width `W`.',
+        example: 'unsigned<16> x;'
     },
     'signed': {
-        title: 'signed<W> — Bit-Exact Two’s Complement Signed Integer',
-        desc: 'Synthesizes a signed integer with exact hardware bit-width `W` using standard two\'s complement arithmetic.',
-        example: 'signed<16> delta = -10;'
-    },
-    'fxp': {
-        title: 'fxp<W, F> — Bit-Exact Fixed-Point Number',
-        desc: 'Hardware fixed-point arithmetic type with `W` total bits and `F` fractional bits. Ideal for DSP filters, neural networks, and matrix computation.',
-        example: 'fxp<16, 8> coeff = 1.25; // 8 integer bits, 8 fractional bits'
-    },
-    'wire': {
-        title: 'wire<W> — Combinational Continuous Signal',
-        desc: 'Continuous combinational wire evaluated immediately without flip-flop clock latency.',
-        example: 'wire<32> clamped = data_in & 32\'h00FF;'
-    },
-    'reg': {
-        title: 'reg — State Register Variable',
-        desc: 'Flip-flop register inferred for sequential state retention across clock cycles.',
-        example: 'reg clk_div = 1\'b0;'
-    },
-    'stream': {
-        title: 'stream<Type, Depth> — AXI / Handshake Streaming Channel',
-        desc: 'Point-to-point streaming channel supporting non-blocking or blocking reads and writes with hardware FIFO flow control.',
-        example: 'stream<unsigned<32>, 16> sample_stream;'
-    },
-    'fifo': {
-        title: 'fifo<Type, Depth> — Hardware FIFO Buffer',
-        desc: 'Hardware First-In-First-Out circular buffer queue with programmable depth.',
-        example: 'fifo<unsigned<32>, 8> output_fifo;'
-    },
-
-    // --- Operators ---
-    ':=': {
-        title: ':= — Sequential Non-Blocking Register Assignment',
-        desc: 'Updates the target state register on the next clock trigger (equivalent to Verilog non-blocking assignment `<=`).',
-        example: 'tap_delay_line[0] := new_sample;'
+        title: 'signed / signed<W> — Signed Integer',
+        desc: 'Signed two\'s complement integer with optional explicit bit-width `W`.',
+        example: 'signed<16> delta;'
     },
     '=': {
-        title: '= — Combinational Blocking Assignment',
-        desc: 'Evaluates and assigns the expression immediately in combinational logic.',
-        example: 'unsigned<32> acc = a + b;'
+        title: '= — Assignment',
+        desc: 'Assigns an expression to an identifier or indexed array element.',
+        example: 'int t1 = a + b;'
     },
-    '+:': {
-        title: '+: — Part-Select Plus Slice Operator',
-        desc: 'Dynamic bit slice: `signal[base +: width]` extracts `width` bits starting from index `base`.',
-        example: 'acc[0 +: 16] // selects bits 0 to 15'
+    'if': {
+        title: 'if / elif / else — Conditional Statement',
+        desc: 'Conditional branching block in `uniVRc`.',
+        example: 'if (a > b) {\n    y = a;\n} elif (a == b) {\n    y = 0;\n} else {\n    y = b;\n}'
     },
-    '-:': {
-        title: '-: — Part-Select Minus Slice Operator',
-        desc: 'Dynamic bit slice: `signal[base -: width]` extracts `width` bits decrementing from index `base`.',
-        example: 'acc[31 -: 8] // selects bits 31 down to 24'
+    'elif': {
+        title: 'elif — Else-If Branch',
+        desc: 'Checks an additional condition when preceding `if`/`elif` branches are false.',
+        example: 'if (sel == 0) {\n    y = a;\n} elif (sel == 1) {\n    y = b;\n} else {\n    y = 0;\n}'
     },
-    '<$': {
-        title: '$ — Hardware Bit Concatenation & Replication',
-        desc: 'Concatenates multiple bit signals into a single vector `${a, b}` or replicates bits `${4{1\'b0}}`.',
-        example: 'wire<16> bus = ${msb[7:0], lsb[7:0]};'
+    'else': {
+        title: 'else — Alternate Branch',
+        desc: 'Executes when preceding `if`/`elif` conditions are false.',
+        example: 'if (sel) {\n    y = a;\n} else {\n    y = b;\n}'
+    },
+    'for': {
+        title: 'for — Loop Statement',
+        desc: 'Supports range form (`for (i in (start, end)) { ... }`) and C-style form (`for (int i = 0; i < N; i++) { ... }`).',
+        example: 'for (i in (0, 4)) {\n    acc += arr[i];\n}'
+    },
+    'while': {
+        title: 'while — Conditional Loop',
+        desc: 'Repeats the block while the condition evaluates to true.',
+        example: 'while (k < n) {\n    acc += a;\n    k++;\n}'
+    },
+    'switch': {
+        title: 'switch / case / default — Multi-way Branch',
+        desc: 'Selects a matching `case (val, ...)` block or optional `default` block.',
+        example: 'switch (op) {\n    case (0) {\n        y = a + b;\n    }\n    case (1, 2) {\n        y = a - b;\n    }\n    default {\n        y = 0;\n    }\n}'
+    },
+    'case': {
+        title: 'case — Switch Branch',
+        desc: 'Matches one or more values inside a `switch` statement.',
+        example: 'case (1, 2) {\n    y = a - b;\n}'
+    },
+    'default': {
+        title: 'default — Default Switch Branch',
+        desc: 'Executes when no `case` matches in a `switch` statement.',
+        example: 'default {\n    y = 0;\n}'
+    },
+    '$': {
+        title: '${...} / n{a} — Concatenation & Replication',
+        desc: 'Concatenates bit vectors `${a, b, ...}` or replicates a value `n{a}`.',
+        example: 'packed = ${hi, lo};\nmask = 4{hi};'
+    },
+    'true': {
+        title: 'true — Boolean Literal',
+        desc: 'Boolean true constant.',
+        example: 'bool enable = true;'
+    },
+    'false': {
+        title: 'false — Boolean Literal',
+        desc: 'Boolean false constant.',
+        example: 'bool enable = false;'
+    },
+    'min': {
+        title: 'min(a, b) — Minimum',
+        desc: 'Returns the smaller of two expressions.',
+        example: 'int m = min(a, b);'
+    },
+    'max': {
+        title: 'max(a, b) — Maximum',
+        desc: 'Returns the larger of two expressions.',
+        example: 'int m = max(a, b);'
+    },
+    'abs': {
+        title: 'abs(x) — Absolute Value',
+        desc: 'Returns the absolute value of an expression.',
+        example: 'int mag = abs(diff);'
     }
 };
 
+const RESERVED_KEYWORDS = new Set([
+    'if', 'elif', 'else', 'switch', 'case', 'default', 'for', 'while',
+    'in', 'out', 'int', 'bool', 'unsigned', 'signed',
+    'true', 'false', 'min', 'max', 'abs'
+]);
+
 // ============================================================================
-// 2. Main Extension Activation
+// 2. Cross-Platform Helpers (Windows + Linux/WSL + macOS)
+// ============================================================================
+function getPythonCandidates(config) {
+    const configured = (config.get('pythonPath', '') || '').trim();
+    const defaults = process.platform === 'win32'
+        ? ['python', 'py', 'python3']
+        : ['python3', 'python'];
+
+    const list = [];
+    if (configured) {
+        list.push(configured);
+    }
+    if (cachedPythonCmd && !list.includes(cachedPythonCmd)) {
+        list.push(cachedPythonCmd);
+    }
+    for (const cmd of defaults) {
+        if (!list.includes(cmd)) {
+            list.push(cmd);
+        }
+    }
+    return list;
+}
+
+/**
+ * Replaces comments with spaces while keeping exact character offsets & newlines.
+ */
+function maskComments(text) {
+    return text.replace(/\/\*[\s\S]*?\*\/|\/\/[^\r\n]*|#[^\r\n]*/g, match =>
+        match.replace(/[^\r\n]/g, ' ')
+    );
+}
+
+/**
+ * Finds the index of the matching closing brace '}' starting from an opening '{'.
+ */
+function findMatchingBrace(text, openIndex) {
+    let depth = 0;
+    for (let i = openIndex; i < text.length; i++) {
+        if (text[i] === '{') {
+            depth++;
+        } else if (text[i] === '}') {
+            depth--;
+            if (depth === 0) {
+                return i;
+            }
+        }
+    }
+    return text.length;
+}
+
+/**
+ * Extracts DocumentSymbol tree for modules, their ports, and local variables.
+ * Works across both single-line and multi-line declarations and CRLF/LF line endings.
+ */
+function extractDocumentSymbols(document) {
+    const text = document.getText();
+    const masked = maskComments(text);
+    const symbols = [];
+    const moduleRanges = [];
+
+    const moduleRegex = /@MODULE\s+([A-Za-z_]\w*)\s*\(([^)]*)\)\s*\{/gi;
+    let modMatch;
+    while ((modMatch = moduleRegex.exec(masked)) !== null) {
+        const name = modMatch[1];
+        if (RESERVED_KEYWORDS.has(name.toLowerCase())) {
+            continue;
+        }
+
+        const headerStart = modMatch.index;
+        const prefixMatch = modMatch[0].match(/^@MODULE\s+/i);
+        const searchFrom = prefixMatch ? prefixMatch[0].length : 0;
+        const nameOffset = modMatch[0].indexOf(name, searchFrom);
+        const nameStart = headerStart + Math.max(0, nameOffset);
+        const openBraceIdx = headerStart + modMatch[0].length - 1;
+        const closeBraceIdx = findMatchingBrace(masked, openBraceIdx);
+
+        const fullRange = new vscode.Range(
+            document.positionAt(headerStart),
+            document.positionAt(Math.min(text.length, closeBraceIdx + 1))
+        );
+        const selRange = new vscode.Range(
+            document.positionAt(nameStart),
+            document.positionAt(nameStart + name.length)
+        );
+
+        const modSymbol = new vscode.DocumentSymbol(
+            name,
+            'Module',
+            vscode.SymbolKind.Module,
+            fullRange,
+            selRange
+        );
+
+        // Ports inside (...)
+        const portsStr = modMatch[2];
+        const portsBaseOffset = headerStart + modMatch[0].indexOf('(') + 1;
+        const portRegex = /^(in|out)\s+(?:(?:unsigned|signed)(?:\s*<\s*\d+\s*>)?\s+|(?:int|bool)\s+)?([A-Za-z_]\w*)(?:\s*\[[^\]]*\])?$/;
+        let portSegmentStart = 0;
+        const segments = portsStr.split(',');
+        for (const seg of segments) {
+            const trimmedSeg = seg.trim();
+            if (trimmedSeg.length > 0) {
+                const segIdx = portsBaseOffset + portSegmentStart;
+                const leadWs = seg.length - seg.trimStart().length;
+                const pm = trimmedSeg.match(portRegex);
+                if (pm && !RESERVED_KEYWORDS.has(pm[2])) {
+                    const dir = pm[1] || 'port';
+                    const pname = pm[2];
+                    const pStart = segIdx + leadWs + trimmedSeg.lastIndexOf(pname);
+                    const pRange = new vscode.Range(
+                        document.positionAt(segIdx + leadWs),
+                        document.positionAt(segIdx + leadWs + trimmedSeg.length)
+                    );
+                    const pSelRange = new vscode.Range(
+                        document.positionAt(pStart),
+                        document.positionAt(pStart + pname.length)
+                    );
+                    modSymbol.children.push(
+                        new vscode.DocumentSymbol(pname, dir, vscode.SymbolKind.Interface, pRange, pSelRange)
+                    );
+                }
+            }
+            portSegmentStart += seg.length + 1;
+        }
+
+        // Variable declarations inside { ... }
+        const bodyText = masked.slice(openBraceIdx + 1, closeBraceIdx);
+        const bodyBaseOffset = openBraceIdx + 1;
+        const varRegex = /\b(unsigned|signed|int|bool)(?:\s*<\s*\d+\s*>)?\s+([A-Za-z_]\w*)\b/g;
+        let vm;
+        while ((vm = varRegex.exec(bodyText)) !== null) {
+            const vtype = vm[1];
+            const vname = vm[2];
+            if (RESERVED_KEYWORDS.has(vname)) {
+                continue;
+            }
+            const vStart = bodyBaseOffset + vm.index;
+            const vNameStart = vStart + vm[0].lastIndexOf(vname);
+            const vRange = new vscode.Range(
+                document.positionAt(vStart),
+                document.positionAt(vStart + vm[0].length)
+            );
+            const vSelRange = new vscode.Range(
+                document.positionAt(vNameStart),
+                document.positionAt(vNameStart + vname.length)
+            );
+            modSymbol.children.push(
+                new vscode.DocumentSymbol(vname, vtype, vscode.SymbolKind.Variable, vRange, vSelRange)
+            );
+        }
+
+        symbols.push(modSymbol);
+        moduleRanges.push([headerStart, closeBraceIdx + 1]);
+        moduleRegex.lastIndex = Math.min(masked.length, closeBraceIdx + 1);
+    }
+
+    // Standalone top-level variable declarations (if any outside modules)
+    const topVarRegex = /\b(unsigned|signed|int|bool)(?:\s*<\s*\d+\s*>)?\s+([A-Za-z_]\w*)\b/g;
+    let tm;
+    while ((tm = topVarRegex.exec(masked)) !== null) {
+        const insideMod = moduleRanges.some(([s, e]) => tm.index >= s && tm.index < e);
+        if (insideMod || RESERVED_KEYWORDS.has(tm[2])) {
+            continue;
+        }
+        const vtype = tm[1];
+        const vname = tm[2];
+        const vNameStart = tm.index + tm[0].lastIndexOf(vname);
+        const vRange = new vscode.Range(
+            document.positionAt(tm.index),
+            document.positionAt(tm.index + tm[0].length)
+        );
+        const vSelRange = new vscode.Range(
+            document.positionAt(vNameStart),
+            document.positionAt(vNameStart + vname.length)
+        );
+        symbols.push(new vscode.DocumentSymbol(vname, vtype, vscode.SymbolKind.Variable, vRange, vSelRange));
+    }
+
+    return symbols;
+}
+
+// ============================================================================
+// 2.5 Token-Aware Formatter (uniVRc)
+// ============================================================================
+const FORMAT_UNARY_PREV = new Set([
+    '(', '[', '{', ',', ';', '?', ':', '=', '+=', '-=',
+    '==', '!=', '<=', '>=', '<', '>',
+    '+', '-', '*', '/', '%', '<<', '>>',
+    '&', '|', '^', '~', '!', '&&', '||', 'in'
+]);
+
+const FORMAT_BINARY_OPS = new Set([
+    '=', '+=', '-=',
+    '==', '!=', '<=', '>=', '<', '>',
+    '+', '-', '*', '/', '%', '<<', '>>',
+    '&', '|', '^', '&&', '||', '?', ':'
+]);
+
+const FORMAT_SPACE_BEFORE_LPAREN = new Set(['if', 'elif', 'switch', 'case', 'for', 'while']);
+
+function tokenizeCodeSegment(code) {
+    const tokens = [];
+    const re = /@[A-Za-z_]\w*|\+\+|--|\+=|-=|&&|\|\||<<|>>|==|!=|<=|>=|[A-Za-z_]\w*|\d+|[+\-*/%&|^~!<>=?;:,$(){}\[\]]/g;
+    let m;
+    while ((m = re.exec(code)) !== null) {
+        const text = m[0];
+        let kind = 'other';
+        if (text.startsWith('@')) {
+            kind = 'directive';
+        } else if (/^\d+$/.test(text)) {
+            kind = 'number';
+        } else if (/^[A-Za-z_]\w*$/.test(text)) {
+            kind = 'word';
+        } else {
+            kind = 'punct';
+        }
+        tokens.push({ text, kind });
+    }
+    return tokens;
+}
+
+function splitLineCodeAndComment(line, inBlockComment) {
+    const segments = [];
+    let codeBuf = '';
+    let i = 0;
+
+    while (i < line.length) {
+        const ch = line[i];
+        const nxt = i + 1 < line.length ? line[i + 1] : '';
+
+        if (inBlockComment) {
+            const endIdx = line.indexOf('*/', i);
+            if (endIdx === -1) {
+                segments.push({ type: 'comment', text: line.slice(i) });
+                return { segments, inBlockComment: true };
+            }
+            segments.push({ type: 'comment', text: line.slice(i, endIdx + 2) });
+            i = endIdx + 2;
+            inBlockComment = false;
+            continue;
+        }
+
+        if ((ch === '/' && nxt === '/') || ch === '#') {
+            if (codeBuf.trim()) {
+                segments.push({ type: 'code', text: codeBuf });
+            }
+            codeBuf = '';
+            segments.push({ type: 'comment', text: line.slice(i).trim() });
+            return { segments, inBlockComment: false };
+        }
+
+        if (ch === '/' && nxt === '*') {
+            if (codeBuf.trim()) {
+                segments.push({ type: 'code', text: codeBuf });
+            }
+            codeBuf = '';
+            const endIdx = line.indexOf('*/', i + 2);
+            if (endIdx === -1) {
+                segments.push({ type: 'comment', text: line.slice(i).trim() });
+                return { segments, inBlockComment: true };
+            }
+            segments.push({ type: 'comment', text: line.slice(i, endIdx + 2).trim() });
+            i = endIdx + 2;
+            continue;
+        }
+
+        codeBuf += ch;
+        i++;
+    }
+
+    if (codeBuf.trim()) {
+        segments.push({ type: 'code', text: codeBuf });
+    }
+    return { segments, inBlockComment };
+}
+
+function formatCodeTokens(tokens) {
+    if (tokens.length === 0) {
+        return '';
+    }
+
+    let out = '';
+    let inTypeAngle = false;
+    let prevClosedTypeAngle = false;
+    let prevIsUnary = false;
+    let bracketDepth = 0;
+    let concatBraceDepth = 0;
+    let braceStack = [];
+
+    for (let i = 0; i < tokens.length; i++) {
+        const tok = tokens[i];
+        const prev = i > 0 ? tokens[i - 1] : null;
+        const t = tok.text;
+        const pt = prev ? prev.text : null;
+
+        // Track unsigned<W> / signed<W> angle brackets
+        const isTypeAngleOpen = t === '<' && (pt === 'unsigned' || pt === 'signed');
+        const isTypeAngleClose = t === '>' && inTypeAngle;
+
+        if (isTypeAngleOpen) {
+            inTypeAngle = true;
+        } else if (isTypeAngleClose) {
+            inTypeAngle = false;
+        }
+
+        if (t === '[') {
+            bracketDepth++;
+        } else if (t === ']') {
+            bracketDepth = Math.max(0, bracketDepth - 1);
+        }
+
+        const isUnary =
+            t === '~' ||
+            t === '!' ||
+            ((t === '+' || t === '-') && (!prev || FORMAT_UNARY_PREV.has(pt)));
+        const isIncDec = t === '++' || t === '--';
+        const prevIsPreIncDec = prev && (pt === '++' || pt === '--') && (i < 2 || FORMAT_UNARY_PREV.has(tokens[i - 2].text));
+        const isSliceColon = t === ':' && bracketDepth > 0;
+        const prevIsSliceColon = pt === ':' && bracketDepth > 0;
+        const isConcatBraceOpen = t === '{' && (
+            pt === '$' ||
+            (prev && prev.kind === 'number') ||
+            (prev && prev.kind === 'word' && pt !== 'else' && pt !== 'default')
+        );
+        let isConcatBraceClose = false;
+        if (t === '{') {
+            braceStack.push(isConcatBraceOpen);
+            if (isConcatBraceOpen) {
+                concatBraceDepth++;
+            }
+        } else if (t === '}') {
+            isConcatBraceClose = braceStack.length > 0 ? braceStack.pop() : false;
+            if (isConcatBraceClose) {
+                concatBraceDepth = Math.max(0, concatBraceDepth - 1);
+            }
+        }
+        const prevWasConcatOpen = pt === '{' && braceStack.length > 0 && braceStack[braceStack.length - 1];
+
+        let needSpace = false;
+        if (prev) {
+            if (prevIsUnary || prevIsPreIncDec) {
+                needSpace = false;
+            } else if (isIncDec) {
+                needSpace = false;
+            } else if (t === ',' || t === ';' || t === ')' || t === '[' || t === ']' || isSliceColon || prevIsSliceColon) {
+                needSpace = false;
+            } else if (pt === '(' || pt === '[') {
+                needSpace = false;
+            } else if (isConcatBraceOpen || prevWasConcatOpen || isConcatBraceClose) {
+                needSpace = false;
+            } else if (isTypeAngleOpen || isTypeAngleClose || (pt === '<' && inTypeAngle)) {
+                needSpace = false;
+            } else if (t === '(') {
+                needSpace = FORMAT_SPACE_BEFORE_LPAREN.has(pt) || FORMAT_BINARY_OPS.has(pt);
+            } else if (t === '{') {
+                needSpace = true;
+            } else if (pt === '}') {
+                needSpace = true;
+            } else if (pt === ',' || pt === ';') {
+                needSpace = true;
+            } else if (isUnary) {
+                needSpace = prev.kind === 'word' || prev.kind === 'number' || pt === ')' || pt === ']' || pt === '}' || FORMAT_BINARY_OPS.has(pt);
+            } else if (FORMAT_BINARY_OPS.has(t) || FORMAT_BINARY_OPS.has(pt)) {
+                needSpace = true;
+            } else if (prevClosedTypeAngle) {
+                needSpace = tok.kind === 'word' || tok.kind === 'number';
+            } else if (
+                (prev.kind === 'word' || prev.kind === 'number' || prev.kind === 'directive') &&
+                (tok.kind === 'word' || tok.kind === 'number' || tok.kind === 'directive')
+            ) {
+                needSpace = true;
+            } else if ((pt === ')' || pt === ']') && (tok.kind === 'word' || tok.kind === 'number')) {
+                needSpace = true;
+            }
+        }
+
+        if (needSpace && out.length > 0 && !out.endsWith(' ')) {
+            out += ' ';
+        }
+        out += t;
+        prevClosedTypeAngle = isTypeAngleClose;
+        prevIsUnary = isUnary;
+    }
+
+    return out;
+}
+
+function formatUniVRcCode(text, indentStr, eol) {
+    const rawLines = text.split(/\r?\n/);
+    const result = [];
+    let braceDepth = 0;
+    let parenDepth = 0;
+    let inBlockComment = false;
+
+    for (let i = 0; i < rawLines.length; i++) {
+        const raw = rawLines[i];
+        const trimmed = raw.trim();
+
+        if (trimmed.length === 0) {
+            result.push('');
+            continue;
+        }
+
+        const wasInBlockComment = inBlockComment;
+        const { segments, inBlockComment: nextInBlock } = splitLineCodeAndComment(trimmed, inBlockComment);
+        inBlockComment = nextInBlock;
+
+        const codeParts = [];
+        let allTokens = [];
+        const renderedParts = [];
+        for (const seg of segments) {
+            if (seg.type === 'code') {
+                const toks = tokenizeCodeSegment(seg.text);
+                allTokens = allTokens.concat(toks);
+                const formatted = formatCodeTokens(toks);
+                if (formatted) {
+                    codeParts.push(formatted);
+                    renderedParts.push(formatted);
+                }
+            } else {
+                renderedParts.push(seg.text);
+            }
+        }
+
+        // Count leading closing delimiters to dedent THIS line
+        let leadCloseBraces = 0;
+        let leadCloseParens = 0;
+        for (const tok of allTokens) {
+            if (tok.text === '}') {
+                leadCloseBraces++;
+            } else if (tok.text === ')') {
+                leadCloseParens++;
+            } else {
+                break;
+            }
+        }
+
+        const lineBraceDepth = Math.max(0, braceDepth - leadCloseBraces);
+        const lineParenDepth = Math.max(0, parenDepth - leadCloseParens);
+        const lineIndentDepth = lineBraceDepth + lineParenDepth;
+
+        let lineOut = renderedParts.join(' ').trim();
+        if (wasInBlockComment && lineOut.startsWith('*')) {
+            result.push(indentStr.repeat(lineIndentDepth) + ' ' + lineOut);
+        } else {
+            result.push(indentStr.repeat(lineIndentDepth) + lineOut);
+        }
+
+        // Update running depths from ALL tokens on this line
+        for (const tok of allTokens) {
+            if (tok.text === '{') {
+                braceDepth++;
+            } else if (tok.text === '}') {
+                braceDepth = Math.max(0, braceDepth - 1);
+            } else if (tok.text === '(') {
+                parenDepth++;
+            } else if (tok.text === ')') {
+                parenDepth = Math.max(0, parenDepth - 1);
+            }
+        }
+    }
+
+    return result.join(eol);
+}
+
+// ============================================================================
+// 3. Main Extension Activation
 // ============================================================================
 function activate(context) {
     diagnosticCollection = vscode.languages.createDiagnosticCollection('univrc');
@@ -192,52 +609,51 @@ function activate(context) {
     context.subscriptions.push(statusBarItem);
 
     // ------------------------------------------------------------------------
-    // Diagnostics & Syntax Checking
+    // Diagnostics & Syntax Checking (auto-detects python3/python across OSes)
     // ------------------------------------------------------------------------
-    function runDiagnostics(document) {
-        if (!document || document.languageId !== 'univrc') {
-            return;
-        }
-
-        const config = vscode.workspace.getConfiguration('univrc');
-        const enabled = config.get('enableSyntaxAnalysis', true);
-        if (!enabled) {
-            diagnosticCollection.delete(document.uri);
-            statusBarItem.hide();
-            return;
-        }
-
-        const pythonPath = config.get('pythonPath', 'python');
-        const analyzerScript = path.join(context.extensionPath, 'server', 'analyzer.py');
-        const workspaceFolder = vscode.workspace.getWorkspaceFolder(document.uri);
-        const workspacePath = workspaceFolder ? workspaceFolder.uri.fsPath : '';
-
-        const args = [analyzerScript, '--stdin'];
-        if (workspacePath) {
-            args.push('--workspace', workspacePath);
-        }
-
-        const proc = cp.spawn(pythonPath, args, { windowsHide: true });
-        let stdout = '';
-        let stderr = '';
-
-        proc.stdout.on('data', data => { stdout += data.toString(); });
-        proc.stderr.on('data', data => { stderr += data.toString(); });
-
-        proc.on('error', err => {
-            console.error('Failed to spawn uniVRc syntax analyzer:', err);
+    function spawnAnalyzer(document, candidates, index) {
+        if (index >= candidates.length) {
             statusBarItem.text = '$(warning) uniVRc: Python not found';
-            statusBarItem.tooltip = `Could not run ${pythonPath}. Please configure 'univrc.pythonPath' in settings.`;
+            statusBarItem.tooltip = "Could not find Python with antlr4-python3-runtime. Configure 'univrc.pythonPath' in settings.";
             statusBarItem.show();
+            return;
+        }
+
+        const pythonCmd = candidates[index];
+        const analyzerScript = path.join(context.extensionPath, 'server', 'analyzer.py');
+        const args = [analyzerScript, '--stdin'];
+
+        let proc;
+        try {
+            proc = cp.spawn(pythonCmd, args, { windowsHide: true });
+        } catch (spawnErr) {
+            spawnAnalyzer(document, candidates, index + 1);
+            return;
+        }
+
+        let stdout = '';
+        let failedToStart = false;
+
+        proc.stdout.on('data', data => { stdout += data.toString('utf8'); });
+
+        proc.on('error', () => {
+            failedToStart = true;
+            spawnAnalyzer(document, candidates, index + 1);
         });
 
         proc.on('close', code => {
-            if (code !== 0 && !stdout) {
+            if (failedToStart) {
+                return;
+            }
+            if (code !== 0 && !stdout.trim()) {
+                spawnAnalyzer(document, candidates, index + 1);
                 return;
             }
 
             try {
                 const results = JSON.parse(stdout.trim() || '[]');
+                cachedPythonCmd = pythonCmd;
+
                 const diags = results.map(item => {
                     const line = Math.max(0, (item.line || 1) - 1);
                     const col = Math.max(0, (item.column || 1) - 1);
@@ -256,7 +672,7 @@ function activate(context) {
 
                 if (diags.length === 0) {
                     statusBarItem.text = '$(check) uniVRc: Valid';
-                    statusBarItem.tooltip = 'uniVRc Syntax: 0 errors';
+                    statusBarItem.tooltip = `uniVRc Syntax: 0 errors (${pythonCmd})`;
                     statusBarItem.command = 'univrc.checkSyntax';
                 } else {
                     statusBarItem.text = `$(error) uniVRc: ${diags.length} error(s)`;
@@ -270,11 +686,28 @@ function activate(context) {
         });
 
         try {
-            proc.stdin.write(document.getText());
+            proc.stdin.write(document.getText(), 'utf8');
             proc.stdin.end();
         } catch (writeErr) {
             console.error('Error sending text to analyzer:', writeErr);
         }
+    }
+
+    function runDiagnostics(document) {
+        if (!document || document.languageId !== 'univrc') {
+            return;
+        }
+
+        const config = vscode.workspace.getConfiguration('univrc');
+        const enabled = config.get('enableSyntaxAnalysis', true);
+        if (!enabled) {
+            diagnosticCollection.delete(document.uri);
+            statusBarItem.hide();
+            return;
+        }
+
+        const candidates = getPythonCandidates(config);
+        spawnAnalyzer(document, candidates, 0);
     }
 
     vscode.workspace.onDidChangeTextDocument(event => {
@@ -311,7 +744,20 @@ function activate(context) {
         }
     }, null, context.subscriptions);
 
-    // Manual Syntax Check Command
+    vscode.workspace.onDidChangeConfiguration(event => {
+        if (
+            event.affectsConfiguration('univrc.enableSyntaxAnalysis') ||
+            event.affectsConfiguration('univrc.pythonPath')
+        ) {
+            cachedPythonCmd = null;
+            vscode.workspace.textDocuments.forEach(doc => {
+                if (doc.languageId === 'univrc') {
+                    runDiagnostics(doc);
+                }
+            });
+        }
+    }, null, context.subscriptions);
+
     context.subscriptions.push(vscode.commands.registerCommand('univrc.checkSyntax', () => {
         const editor = vscode.window.activeTextEditor;
         if (editor && editor.document.languageId === 'univrc') {
@@ -323,11 +769,11 @@ function activate(context) {
     }));
 
     // ------------------------------------------------------------------------
-    // 3. Hover Provider (Documentation Tooltips)
+    // 4. Hover Provider
     // ------------------------------------------------------------------------
-    const hoverProvider = vscode.languages.registerHoverProvider('univrc', {
+    context.subscriptions.push(vscode.languages.registerHoverProvider('univrc', {
         provideHover(document, position) {
-            const range = document.getWordRangeAtPosition(position, /@[a-zA-Z_]\w*|:=|\+:|-:|\b[a-zA-Z_]\w*\b/);
+            const range = document.getWordRangeAtPosition(position, /@[a-zA-Z_]\w*|\$|=|\b[a-zA-Z_]\w*\b/);
             if (!range) {
                 return null;
             }
@@ -347,224 +793,44 @@ function activate(context) {
 
             return null;
         }
-    });
-    context.subscriptions.push(hoverProvider);
+    }));
 
     // ------------------------------------------------------------------------
-    // 4. Document Outline & Symbols Provider
+    // 5. Document Outline & Symbols Provider (Multi-line, CRLF/LF safe)
     // ------------------------------------------------------------------------
-    const symbolProvider = vscode.languages.registerDocumentSymbolProvider('univrc', {
+    context.subscriptions.push(vscode.languages.registerDocumentSymbolProvider('univrc', {
         provideDocumentSymbols(document) {
-            const symbols = [];
-            const text = document.getText();
-            const lines = text.split('\n');
-
-            for (let i = 0; i < lines.length; i++) {
-                const line = lines[i];
-
-                // 1. Module
-                let match = line.match(/(?:@MODULE\s+)?([A-Za-z_]\w*)\s*\([^)]*\)\s*\{/);
-                if (match && !line.includes('if') && !line.includes('for') && !line.includes('switch')) {
-                    const name = match[1];
-                    const range = new vscode.Range(i, 0, i, line.length);
-                    symbols.push(new vscode.DocumentSymbol(name, 'Module', vscode.SymbolKind.Module, range, range));
-                    continue;
-                }
-
-                // 2. Thread
-                match = line.match(/@THREAD\s+(?:void\s+)?([A-Za-z_]\w*)\s*(?:\([^)]*\))?\s*\{/);
-                if (match) {
-                    const name = match[1];
-                    const range = new vscode.Range(i, 0, i, line.length);
-                    symbols.push(new vscode.DocumentSymbol(name, 'Process Thread', vscode.SymbolKind.Event, range, range));
-                    continue;
-                }
-
-                // 3. Function
-                match = line.match(/(?:@FUNC\s+)?(?:unsigned<\d+>|signed<\d+>|fxp<\d+,\s*\d+>|wire<\d+>|int|float|bool|void)\s+([A-Za-z_]\w*)\s*\([^)]*\)\s*\{/);
-                if (match) {
-                    const name = match[1];
-                    const range = new vscode.Range(i, 0, i, line.length);
-                    symbols.push(new vscode.DocumentSymbol(name, 'Function', vscode.SymbolKind.Function, range, range));
-                    continue;
-                }
-
-                // 4. Struct
-                match = line.match(/struct\s+([A-Za-z_]\w*)\s*\{/);
-                if (match) {
-                    const name = match[1];
-                    const range = new vscode.Range(i, 0, i, line.length);
-                    symbols.push(new vscode.DocumentSymbol(name, 'Hardware Struct', vscode.SymbolKind.Struct, range, range));
-                    continue;
-                }
-
-                // 5. Enum
-                match = line.match(/enum\s+([A-Za-z_]\w*)(?:<\d+>)?\s*\{/);
-                if (match) {
-                    const name = match[1];
-                    const range = new vscode.Range(i, 0, i, line.length);
-                    symbols.push(new vscode.DocumentSymbol(name, 'Sized Enum', vscode.SymbolKind.Enum, range, range));
-                    continue;
-                }
-
-                // 6. Testbench
-                match = line.match(/@TESTBENCH\s+([A-Za-z_]\w*)/);
-                if (match) {
-                    const name = match[1];
-                    const range = new vscode.Range(i, 0, i, line.length);
-                    symbols.push(new vscode.DocumentSymbol(name, 'Testbench', vscode.SymbolKind.Package, range, range));
-                    continue;
-                }
-            }
-
-            return symbols;
+            return extractDocumentSymbols(document);
         }
-    });
-    context.subscriptions.push(symbolProvider);
+    }));
 
     // ------------------------------------------------------------------------
-    // 5. Auto-Formatter (Shift + Alt + F)
+    // 6. Auto-Formatter (Shift + Alt + F, token-aware, preserves CRLF/LF)
     // ------------------------------------------------------------------------
-    const formatProvider = vscode.languages.registerDocumentFormattingEditProvider('univrc', {
+    context.subscriptions.push(vscode.languages.registerDocumentFormattingEditProvider('univrc', {
         provideDocumentFormattingEdits(document, options) {
-            const edits = [];
             const text = document.getText();
-            const lines = text.split('\n');
-
+            const eol = document.eol === vscode.EndOfLine.CRLF ? '\r\n' : '\n';
             const tabSize = options.tabSize || 4;
             const indentStr = options.insertSpaces ? ' '.repeat(tabSize) : '\t';
-            let indentLevel = 0;
-            const formattedLines = [];
+            const formattedText = formatUniVRcCode(text, indentStr, eol);
 
-            for (let i = 0; i < lines.length; i++) {
-                let line = lines[i].trim();
-
-                if (line.length === 0) {
-                    // Prevent more than one consecutive empty line
-                    if (formattedLines.length > 0 && formattedLines[formattedLines.length - 1] === '') {
-                        continue;
-                    }
-                    formattedLines.push('');
-                    continue;
-                }
-
-                // Decrease indent if line starts with closing brace
-                if (line.startsWith('}') || line.startsWith(')')) {
-                    indentLevel = Math.max(0, indentLevel - 1);
-                }
-
-                // Case labels in switch indent slightly less
-                let isCase = line.startsWith('case ') || line.startsWith('default');
-
-                // Standardize operator spacing (safe regexes that avoid messing quotes/comments)
-                if (!line.startsWith('//') && !line.startsWith('/*') && !line.startsWith('*')) {
-                    // Spacing around :=
-                    line = line.replace(/([^\s:])\s*:=\s*([^\s=])/g, '$1 := $2');
-                    // Spacing around = (avoid ==, !=, <=, >=, :=)
-                    line = line.replace(/([^!=<>:\s])\s*=\s*([^=])/g, '$1 = $2');
-                    // Spacing after commas
-                    line = line.replace(/,([^\s\n])/g, ', $1');
-                    // Spacing after semicolons (if followed by text in same line)
-                    line = line.replace(/;([^\s\n;/])/g, '; $1');
-                }
-
-                let currentIndent = isCase ? Math.max(0, indentLevel) : indentLevel;
-                formattedLines.push(indentStr.repeat(currentIndent) + line);
-
-                // Increase indent if line ends with open brace
-                const openBraces = (line.match(/{/g) || []).length;
-                const closeBraces = (line.match(/}/g) || []).length;
-                indentLevel += (openBraces - closeBraces);
-                if (indentLevel < 0) indentLevel = 0;
+            if (formattedText === text) {
+                return [];
             }
 
-            const formattedText = formattedLines.join('\n');
             const fullRange = new vscode.Range(
                 document.positionAt(0),
                 document.positionAt(text.length)
             );
-
-            edits.push(vscode.TextEdit.replace(fullRange, formattedText));
-            return edits;
+            return [vscode.TextEdit.replace(fullRange, formattedText)];
         }
-    });
-    context.subscriptions.push(formatProvider);
-
-    // ------------------------------------------------------------------------
-    // 6. Interactive Graphical Visualizer (CDFG, Schedule & Dashboard Webview)
-    // ------------------------------------------------------------------------
-    const visualizerCmd = vscode.commands.registerCommand('univrc.showVisualizer', () => {
-        const editor = vscode.window.activeTextEditor;
-        if (!editor || editor.document.languageId !== 'univrc') {
-            vscode.window.showWarningMessage('Please open a uniVRc (.vr) file to view compilation graph.');
-            return;
-        }
-
-        const document = editor.document;
-        const filePath = document.uri.fsPath;
-        const fileName = path.basename(filePath);
-
-        if (currentVisualizerPanel) {
-            currentVisualizerPanel.reveal(vscode.ViewColumn.Beside);
-        } else {
-            currentVisualizerPanel = vscode.window.createWebviewPanel(
-                'univrcVisualizer',
-                `uniVRc: ${fileName} (CDFG & Schedule)`,
-                vscode.ViewColumn.Beside,
-                {
-                    enableScripts: true,
-                    retainContextWhenHidden: true
-                }
-            );
-
-            currentVisualizerPanel.onDidDispose(() => {
-                currentVisualizerPanel = null;
-            }, null, context.subscriptions);
-        }
-
-        currentVisualizerPanel.webview.html = `<!DOCTYPE html><html><body style="background:#1e1e2e;color:#cdd6f4;font-family:sans-serif;padding:24px;"><h3>Compiling & Generating CDFG Graph...</h3><p>Extracting AST, CFG, memory hazard edges, and schedule...</p></body></html>`;
-
-        const config = vscode.workspace.getConfiguration('univrc');
-        const pythonPath = config.get('pythonPath', 'python');
-        const bridgeScript = path.join(context.extensionPath, 'server', 'visualizer_bridge.py');
-        const workspaceFolder = vscode.workspace.getWorkspaceFolder(document.uri);
-        const workspacePath = workspaceFolder ? workspaceFolder.uri.fsPath : '';
-
-        const args = [bridgeScript, '--stdin', '--file', filePath];
-        if (workspacePath) {
-            args.push('--workspace', workspacePath);
-        }
-
-        const proc = cp.spawn(pythonPath, args, { windowsHide: true });
-        let htmlOut = '';
-        let errOut = '';
-
-        proc.stdout.on('data', data => { htmlOut += data.toString(); });
-        proc.stderr.on('data', data => { errOut += data.toString(); });
-
-        proc.on('close', code => {
-            if (currentVisualizerPanel) {
-                if (htmlOut.trim()) {
-                    currentVisualizerPanel.webview.html = htmlOut;
-                } else {
-                    currentVisualizerPanel.webview.html = `<!DOCTYPE html><html><body style="background:#1e1e2e;color:#f38ba8;padding:24px;"><h3>Visualizer Compilation Error</h3><pre>${errOut || 'Unknown visualizer error'}</pre></body></html>`;
-                }
-            }
-        });
-
-        try {
-            proc.stdin.write(document.getText());
-            proc.stdin.end();
-        } catch (err) {
-            console.error('Error piping code to visualizer:', err);
-        }
-    });
-    context.subscriptions.push(visualizerCmd);
+    }));
 
     // ------------------------------------------------------------------------
     // 7. Go to Definition Provider (F12 / Ctrl+Click)
     // ------------------------------------------------------------------------
-    const definitionProvider = vscode.languages.registerDefinitionProvider('univrc', {
+    context.subscriptions.push(vscode.languages.registerDefinitionProvider('univrc', {
         provideDefinition(document, position) {
             const range = document.getWordRangeAtPosition(position, /[a-zA-Z_]\w*/);
             if (!range) {
@@ -572,32 +838,16 @@ function activate(context) {
             }
 
             const word = document.getText(range);
-            const reserved = new Set([
-                'if', 'elif', 'else', 'switch', 'case', 'default', 'for', 'while', 'do', 'repeat',
-                'break', 'continue', 'return', 'int', 'float', 'bool', 'wire', 'reg', 'void',
-                'unsigned', 'signed', 'fxp', 'stream', 'fifo', 'true', 'false', 'in', 'out', 'inout',
-                'posedge', 'negedge', 'struct', 'enum', 'typedef', 'var', 'const', 'import'
-            ]);
-            if (reserved.has(word) || word.startsWith('@')) {
+            if (RESERVED_KEYWORDS.has(word) || word.startsWith('@')) {
                 return null;
             }
 
-            const text = document.getText();
-            const lines = text.split('\n');
-
+            const lines = document.getText().split(/\r?\n/);
             const declPatterns = [
-                // Port declaration: in unsigned<32> word, out bool word
-                new RegExp(`\\b(in|out|inout)\\s+(?:@\\w+(?:\\([^)]*\\))?\\s+)*(?:unsigned<\\d+>|signed<\\d+>|fxp<\\d+,\\s*\\d+>|wire(?:<\\d+>)?|stream<[^>]+>|fifo<[^>]+>|int|float|bool|reg|\\w+)\\s+(${word})\\b`),
-                // Variable declaration: unsigned<32> word, wire word, int word[8], @REG unsigned<32> word
-                new RegExp(`(?:@REG\\s+)?(?:var|const|wire(?:<\\d+>)?|unsigned<\\d+>|signed<\\d+>|fxp<\\d+,\\s*\\d+>|stream<[^>]+>|fifo<[^>]+>|int|float|bool|reg|[A-Z]\\w*)\\s+(${word})\\b`),
-                // Struct / Enum / Typedef definition: struct word {, enum word {, typedef ... word;
-                new RegExp(`(?:struct|enum|typedef)\\s+(${word})\\b`),
-                // Enum member or constant definition: word = 2'b00
-                new RegExp(`^\\s*(${word})\\s*=\\s*(?:\\d|'|true|false|[A-Z_])`),
-                // Parameter definition: @PARAM(..., word = 32, ...)
-                new RegExp(`@PARAM\\s*\\([^)]*?\\b(${word})\\s*=`),
-                // Function / Module / Thread definition: word(...) { or void word(...) { or @MODULE word(...) {
-                new RegExp(`(?:@MODULE|@FUNC|@THREAD|void)?\\s*\\b(${word})\\s*\\(`)
+                new RegExp(`\\b(?:in|out)\\s+(?:(?:unsigned|signed)(?:<\\d+>)?|int|bool)?\\s*(${word})\\b`),
+                new RegExp(`\\b(?:unsigned|signed)(?:<\\d+>)?\\s+(${word})\\b`),
+                new RegExp(`\\b(?:int|bool)\\s+(${word})\\b`),
+                new RegExp(`@MODULE\\s+(${word})\\s*\\(`)
             ];
 
             const searchOrder = [];
@@ -606,17 +856,16 @@ function activate(context) {
 
             for (const lineIdx of searchOrder) {
                 const line = lines[lineIdx];
-                if (line.trim().startsWith('//') || line.trim().startsWith('/*') || line.trim().startsWith('*')) {
+                const trimmed = line.trim();
+                if (trimmed.startsWith('//') || trimmed.startsWith('#') || trimmed.startsWith('/*') || trimmed.startsWith('*')) {
                     continue;
                 }
 
                 for (const pattern of declPatterns) {
-                    const match = line.match(pattern);
-                    if (match) {
+                    if (pattern.test(line)) {
                         const col = line.indexOf(word);
                         if (col !== -1) {
-                            const targetPos = new vscode.Position(lineIdx, col);
-                            return new vscode.Location(document.uri, targetPos);
+                            return new vscode.Location(document.uri, new vscode.Position(lineIdx, col));
                         }
                     }
                 }
@@ -624,13 +873,12 @@ function activate(context) {
 
             return null;
         }
-    });
-    context.subscriptions.push(definitionProvider);
+    }));
 
     // ------------------------------------------------------------------------
     // 8. Rename Symbol Provider (F2)
     // ------------------------------------------------------------------------
-    const renameProvider = vscode.languages.registerRenameProvider('univrc', {
+    context.subscriptions.push(vscode.languages.registerRenameProvider('univrc', {
         provideRenameEdits(document, position, newName) {
             if (!/^[a-zA-Z_]\w*$/.test(newName)) {
                 throw new Error(`'${newName}' is not a valid uniVRc identifier.`);
@@ -642,56 +890,47 @@ function activate(context) {
             }
 
             const oldName = document.getText(range);
-            const reserved = new Set([
-                'if', 'elif', 'else', 'switch', 'case', 'default', 'for', 'while', 'do', 'repeat',
-                'break', 'continue', 'return', 'int', 'float', 'bool', 'wire', 'reg', 'void',
-                'unsigned', 'signed', 'fxp', 'stream', 'fifo', 'true', 'false', 'in', 'out', 'inout',
-                'posedge', 'negedge', 'struct', 'enum', 'typedef', 'var', 'const', 'import'
-            ]);
-            if (reserved.has(oldName) || oldName.startsWith('@')) {
-                throw new Error(`Cannot rename reserved keyword or pragma '${oldName}'.`);
+            if (RESERVED_KEYWORDS.has(oldName) || oldName.startsWith('@')) {
+                throw new Error(`Cannot rename reserved keyword or directive '${oldName}'.`);
             }
 
             const workspaceEdit = new vscode.WorkspaceEdit();
-            const text = document.getText();
-            const lines = text.split('\n');
+            const lines = document.getText().split(/\r?\n/);
             const regex = new RegExp(`\\b${oldName}\\b`, 'g');
 
             for (let i = 0; i < lines.length; i++) {
                 const line = lines[i];
-
                 const trimmed = line.trim();
-                if (trimmed.startsWith('//') || trimmed.startsWith('/*') || trimmed.startsWith('*')) {
+                if (trimmed.startsWith('//') || trimmed.startsWith('#') || trimmed.startsWith('/*') || trimmed.startsWith('*')) {
                     continue;
                 }
 
-                const commentIndex = line.indexOf('//');
-                const codePart = commentIndex !== -1 ? line.substring(0, commentIndex) : line;
+                const slIdx = line.indexOf('//');
+                const hashIdx = line.indexOf('#');
+                let cutIdx = line.length;
+                if (slIdx !== -1) cutIdx = Math.min(cutIdx, slIdx);
+                if (hashIdx !== -1) cutIdx = Math.min(cutIdx, hashIdx);
+                const codePart = line.substring(0, cutIdx);
 
                 let match;
                 while ((match = regex.exec(codePart)) !== null) {
-                    const matchIndex = match.index;
-                    const before = codePart.substring(0, matchIndex);
-                    const doubleQuotes = (before.match(/"/g) || []).length;
-                    const singleQuotes = (before.match(/'/g) || []).length;
-                    if (doubleQuotes % 2 !== 0 || singleQuotes % 2 !== 0) {
-                        continue;
-                    }
-
-                    const replaceRange = new vscode.Range(i, matchIndex, i, matchIndex + oldName.length);
+                    const replaceRange = new vscode.Range(i, match.index, i, match.index + oldName.length);
                     workspaceEdit.replace(document.uri, replaceRange, newName);
                 }
             }
 
             return workspaceEdit;
         }
-    });
-    context.subscriptions.push(renameProvider);
+    }));
 
-    // Initial check for open file
+    // Initial check for any already-open uniVRc documents
+    vscode.workspace.textDocuments.forEach(doc => {
+        if (doc.languageId === 'univrc') {
+            runDiagnostics(doc);
+        }
+    });
     if (vscode.window.activeTextEditor && vscode.window.activeTextEditor.document.languageId === 'univrc') {
         statusBarItem.show();
-        runDiagnostics(vscode.window.activeTextEditor.document);
     }
 }
 

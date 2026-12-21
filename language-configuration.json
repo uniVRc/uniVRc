@@ -6,34 +6,23 @@
   "brackets": [
     ["{", "}"],
     ["[", "]"],
-    ["(", ")"],
-    ["<", ">"]
+    ["(", ")"]
   ],
   "autoClosingPairs": [
     { "open": "{", "close": "}" },
     { "open": "[", "close": "]" },
     { "open": "(", "close": ")" },
-    { "open": "\"", "close": "\"", "notIn": ["string"] },
-    { "open": "'", "close": "'", "notIn": ["string", "comment"] },
-    { "open": "/*", "close": " */", "notIn": ["string"] }
+    { "open": "/*", "close": " */" }
   ],
-  "autoCloseBefore": ";:.,=}])> \n\t",
+  "autoCloseBefore": ";:,=})] \n\t",
   "surroundingPairs": [
     ["{", "}"],
     ["[", "]"],
     ["(", ")"],
-    ["<", ">"],
-    ["\"", "\""],
-    ["'", "'"]
+    ["<", ">"]
   ],
-  "folding": {
-    "markers": {
-      "start": "^\\s*//\\s*#?region\\b",
-      "end": "^\\s*//\\s*#?endregion\\b"
-    }
-  },
   "indentationRules": {
-    "increaseIndentPattern": "^.*(\\{[^}\"']*|\\b(case|default)\\b.*:)\\s*$",
-    "decreaseIndentPattern": "^(.*\\*\\/)?\\s*(\\}|\\b(case|default)\\b.*:).*$"
+    "increaseIndentPattern": "^.*\\{[^}]*$",
+    "decreaseIndentPattern": "^(.*\\*\\/)?\\s*\\}.*$"
   }
 }

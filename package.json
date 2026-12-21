@@ -1,8 +1,8 @@
 {
   "name": "univrc",
   "displayName": "uniVRc IntelliSense",
-  "description": "Official uniVRc IntelliSense: Real-time ANTLR4 syntax diagnostics, syntax highlighting, file icons, and snippets for the uniVRc (.vr) language.",
-  "version": "0.4.0",
+  "description": "VS Code extension for uniVRc (.vr): real-time ANTLR4 syntax diagnostics, highlighting, snippets, hover docs, outline, formatting, go-to-definition, and rename.",
+  "version": "0.7.3",
   "publisher": "univrc",
   "engines": {
     "vscode": "^1.60.0"
@@ -20,7 +20,7 @@
     "univrc",
     "vr",
     "hardware",
-    "synthesis",
+    "hls",
     "linter",
     "antlr4"
   ],
@@ -81,42 +81,20 @@
         "command": "univrc.checkSyntax",
         "title": "uniVRc: Check Syntax of Active File",
         "category": "uniVRc"
-      },
-      {
-        "command": "univrc.showVisualizer",
-        "title": "uniVRc: Show CDFG & Schedule Visualization",
-        "category": "uniVRc",
-        "icon": "$(graph)"
       }
     ],
-    "menus": {
-      "editor/title": [
-        {
-          "command": "univrc.showVisualizer",
-          "when": "editorLangId == univrc",
-          "group": "navigation"
-        }
-      ],
-      "editor/context": [
-        {
-          "command": "univrc.showVisualizer",
-          "when": "editorLangId == univrc",
-          "group": "1_modification"
-        }
-      ]
-    },
     "configuration": {
       "title": "uniVRc Language Configuration",
       "properties": {
         "univrc.enableSyntaxAnalysis": {
           "type": "boolean",
           "default": true,
-          "description": "Enable real-time ANTLR4 syntax analysis and error squiggles for .vr files."
+          "description": "Enable real-time ANTLR4 syntax analysis and error squiggles for uniVRc (.vr) files."
         },
         "univrc.pythonPath": {
           "type": "string",
-          "default": "python",
-          "description": "Path to the Python interpreter with antlr4-python3-runtime installed."
+          "default": "",
+          "description": "Optional path to a Python interpreter with antlr4-python3-runtime installed. Leave empty to auto-detect (python3/python on Linux/WSL/macOS, python/py/python3 on Windows)."
         }
       }
     }
