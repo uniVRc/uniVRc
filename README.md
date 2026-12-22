@@ -28,7 +28,7 @@
 - **Control Flow:**
   - `if` / `elif` / `else`
   - `switch (expr) { case (v1, v2) { ... } default { ... } }`
-  - Range `for`: `for (i in (start, end)) { ... }`
+  - Range `for`: `for (i in (0, 8)) { ... }` (numeric literal bounds only)
   - C-style `for`: `for (init; cond; step) { ... }` (supports `varDecl` in `init` and `++`/`--`/augmented ops in `step`)
   - `while (cond) { ... }`
 - **Operators (highest to lowest precedence):**

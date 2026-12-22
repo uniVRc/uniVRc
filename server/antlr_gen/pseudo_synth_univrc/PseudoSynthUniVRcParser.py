@@ -114,8 +114,8 @@ def serializedATN():
         5,51,0,0,243,245,3,12,6,0,244,243,1,0,0,0,245,248,1,0,0,0,246,244,
         1,0,0,0,246,247,1,0,0,0,247,249,1,0,0,0,248,246,1,0,0,0,249,250,
         5,52,0,0,250,35,1,0,0,0,251,252,5,7,0,0,252,253,5,49,0,0,253,254,
-        5,57,0,0,254,255,5,9,0,0,255,256,5,49,0,0,256,257,3,46,23,0,257,
-        258,5,48,0,0,258,259,3,46,23,0,259,260,5,50,0,0,260,261,5,50,0,0,
+        5,57,0,0,254,255,5,9,0,0,255,256,5,49,0,0,256,257,3,54,27,0,257,
+        258,5,48,0,0,258,259,3,54,27,0,259,260,5,50,0,0,260,261,5,50,0,0,
         261,265,5,51,0,0,262,264,3,12,6,0,263,262,1,0,0,0,264,267,1,0,0,
         0,265,263,1,0,0,0,265,266,1,0,0,0,266,268,1,0,0,0,267,265,1,0,0,
         0,268,269,5,52,0,0,269,293,1,0,0,0,270,271,5,7,0,0,271,273,5,49,
@@ -1755,11 +1755,11 @@ class PseudoSynthUniVRcParser ( Parser ):
             return self.getToken(PseudoSynthUniVRcParser.ID, 0)
         def IN(self):
             return self.getToken(PseudoSynthUniVRcParser.IN, 0)
-        def expr(self, i:int=None):
+        def numLit(self, i:int=None):
             if i is None:
-                return self.getTypedRuleContexts(PseudoSynthUniVRcParser.ExprContext)
+                return self.getTypedRuleContexts(PseudoSynthUniVRcParser.NumLitContext)
             else:
-                return self.getTypedRuleContext(PseudoSynthUniVRcParser.ExprContext,i)
+                return self.getTypedRuleContext(PseudoSynthUniVRcParser.NumLitContext,i)
 
         def COMMA(self):
             return self.getToken(PseudoSynthUniVRcParser.COMMA, 0)
@@ -1810,11 +1810,11 @@ class PseudoSynthUniVRcParser ( Parser ):
                 self.state = 255
                 self.match(PseudoSynthUniVRcParser.LPAREN)
                 self.state = 256
-                self.expr(0)
+                self.numLit()
                 self.state = 257
                 self.match(PseudoSynthUniVRcParser.COMMA)
                 self.state = 258
-                self.expr(0)
+                self.numLit()
                 self.state = 259
                 self.match(PseudoSynthUniVRcParser.RPAREN)
                 self.state = 260

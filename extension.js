@@ -18,7 +18,7 @@ const HOVER_DOCS = {
     },
     'in': {
         title: 'in — Input Port / Range Keyword',
-        desc: 'Declares an input port on a module, or iterates over a range in `for (i in (a, b)) { ... }`.',
+        desc: 'Declares an input port on a module, or iterates over a constant numeric range in `for (i in (0, 8)) { ... }`.',
         example: 'in unsigned<16> data_in'
     },
     'out': {
@@ -68,7 +68,7 @@ const HOVER_DOCS = {
     },
     'for': {
         title: 'for — Loop Statement',
-        desc: 'Supports range form (`for (i in (start, end)) { ... }`) and C-style form (`for (int i = 0; i < N; i++) { ... }`).',
+        desc: 'Supports constant numeric range form (`for (i in (0, 8)) { ... }`) and C-style form (`for (int i = 0; i < N; i++) { ... }`).',
         example: 'for (i in (0, 4)) {\n    acc += arr[i];\n}'
     },
     'while': {

@@ -93,8 +93,8 @@ defaultClause
     ;
 
 forStmt
-    : FOR LPAREN ID IN LPAREN expr COMMA expr RPAREN RPAREN LBRACE statement* RBRACE   # ForRangeStmt
-    | FOR LPAREN forInit? SEMI expr? SEMI forStep? RPAREN LBRACE statement* RBRACE      # ForCStyleStmt
+    : FOR LPAREN ID IN LPAREN numLit COMMA numLit RPAREN RPAREN LBRACE statement* RBRACE   # ForRangeStmt
+    | FOR LPAREN forInit? SEMI expr? SEMI forStep? RPAREN LBRACE statement* RBRACE        # ForCStyleStmt
     ;
 
 forInit
