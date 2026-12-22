@@ -21,7 +21,7 @@ portList
     ;
 
 portDecl
-    : portDir typeDesc? ID arrayDim
+    : portDir typeDesc ID arrayDim
     ;
 
 portDir

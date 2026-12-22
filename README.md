@@ -17,7 +17,7 @@
 
 ## Supported Language Features
 
-- **Modules & Ports:** Mandatory `@MODULE` header (multiple modules allowed per file). Every port requires `in` or `out`; type and optional 1D array dimension (`name[N]`) are supported.
+- **Modules & Ports:** Mandatory `@MODULE` header (multiple modules allowed per file). Every port requires `in` or `out` **and an explicit type** (`int`, `bool`, `unsigned`, `signed`); optional 1D array dimension (`name[N]`) is supported.
 - **Types & Arrays:** `int`, `bool`, `unsigned` / `unsigned<POS_INT>`, `signed` / `signed<POS_INT>`, and at most **1D** arrays (`type name[POS_INT]`).
 - **Literals & Comments:** Positive integers (`POS_INT: [1-9][0-9]*`) for widths, array sizes, and replication counts; non-negative integers (`[0-9]+`); boolean literals (`true`, `false`); comments (`//`, `#`, `/* ... */`).
 - **Assignments & Inc/Dec:**
