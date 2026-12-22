@@ -55,6 +55,7 @@ def collect_files():
     files = [
         "package.json",
         "extension.js",
+        "parseTreeView.js",
         "language-configuration.json",
         "README.md",
         "README-fa.md",

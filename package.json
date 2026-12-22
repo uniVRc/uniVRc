@@ -2,7 +2,7 @@
   "name": "univrc",
   "displayName": "uniVRc IntelliSense",
   "description": "VS Code extension for uniVRc (.vr): real-time ANTLR4 syntax diagnostics, highlighting, snippets, hover docs, outline, formatting, go-to-definition, and rename.",
-  "version": "0.7.4",
+  "version": "0.7.6",
   "publisher": "univrc",
   "engines": {
     "vscode": "^1.60.0"
@@ -81,8 +81,30 @@
         "command": "univrc.checkSyntax",
         "title": "uniVRc: Check Syntax of Active File",
         "category": "uniVRc"
+      },
+      {
+        "command": "univrc.showParseTree",
+        "title": "uniVRc: Show Parse Tree",
+        "category": "uniVRc",
+        "icon": "$(type-hierarchy)"
       }
     ],
+    "menus": {
+      "editor/title": [
+        {
+          "command": "univrc.showParseTree",
+          "when": "editorLangId == univrc",
+          "group": "navigation"
+        }
+      ],
+      "editor/context": [
+        {
+          "command": "univrc.showParseTree",
+          "when": "editorLangId == univrc",
+          "group": "navigation"
+        }
+      ]
+    },
     "configuration": {
       "title": "uniVRc Language Configuration",
       "properties": {
