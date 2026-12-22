@@ -365,7 +365,7 @@ function buildParseTreeHtml(fileName, payloadJson, modeLabel = 'Parse Tree') {
 
   const STRUCT_RULES = new Set([
     'ifStmt', 'switchStmt', 'caseClause', 'defaultClause',
-    'forStmt', 'whileStmt', 'portDecl', 'varDecl', 'assignStmt',
+    'portDecl', 'varDecl', 'assignStmt',
     'augAssignStmt', 'incDecStmt', 'TernaryOp', 'Then', 'Else', 'Elif', 'Cond'
   ]);
 

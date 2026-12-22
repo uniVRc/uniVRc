@@ -40,7 +40,7 @@
       "patterns": [
         {
           "name": "keyword.control.directive.univrc",
-          "match": "(@)(?i:MODULE)\\b",
+          "match": "(@)(?i:MODULE|PARALLEL)\\b",
           "captures": {
             "1": { "name": "punctuation.definition.directive.univrc" }
           }
@@ -68,10 +68,6 @@
         {
           "name": "keyword.control.conditional.univrc",
           "match": "\\b(if|elif|else|switch|case|default)\\b"
-        },
-        {
-          "name": "keyword.control.loop.univrc",
-          "match": "\\b(for|while)\\b"
         }
       ]
     },

@@ -2,7 +2,7 @@
   "name": "univrc",
   "displayName": "uniVRc IntelliSense",
   "description": "VS Code extension for uniVRc (.vr): real-time ANTLR4 syntax diagnostics, highlighting, snippets, hover docs, outline, formatting, go-to-definition, and rename.",
-  "version": "0.8.1",
+  "version": "0.8.3",
   "publisher": "univrc",
   "engines": {
     "vscode": "^1.60.0"

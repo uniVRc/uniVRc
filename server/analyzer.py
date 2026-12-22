@@ -147,10 +147,6 @@ def _rule_summary(ctx, base_name: str) -> str:
             return ctx.ID().getText()
         if base_name == "scalarLvalue" and ctx.ID():
             return ctx.ID().getText()
-        if base_name == "forStmt" and hasattr(ctx, "ID") and ctx.ID():
-            s = ctx.numLit(0).getText() if ctx.numLit(0) else ""
-            e = ctx.numLit(1).getText() if ctx.numLit(1) else ""
-            return f"{ctx.ID().getText()} in ({s}, {e})"
         if base_name == "typeDesc":
             return ctx.getText()
     except Exception:
@@ -408,7 +404,7 @@ def _build_ast_tree_json(source_code: str):
 
         def visitStatement(self, ctx):
             for rule in (ctx.varDecl, ctx.assignStmt, ctx.augAssignStmt, ctx.incDecStmt,
-                         ctx.ifStmt, ctx.switchStmt, ctx.forStmt, ctx.whileStmt):
+                         ctx.ifStmt, ctx.switchStmt):
                 sub = rule()
                 if sub:
                     return self.visit(sub)
@@ -475,14 +471,16 @@ def _build_ast_tree_json(source_code: str):
             if ctx.ELSE() and (1 + elif_count) < len(blocks):
                 eb = blocks[1 + elif_count]
                 children.append(make_node("rule", "Else", ctx, summary=f"{len(eb)} stmt(s)", children=eb))
-            return make_node("rule", "ifStmt", ctx, children=children)
+            par = "@PARALLEL" if ctx.AT_PARALLEL() else ""
+            return make_node("rule", "ifStmt", ctx, summary=par, children=children)
 
         def visitSwitchStmt(self, ctx):
             ch = [self.visit(ctx.expr())]
             ch.extend(self.visit(c) for c in ctx.caseClause())
             if ctx.defaultClause():
                 ch.append(self.visit(ctx.defaultClause()))
-            return make_node("rule", "switchStmt", ctx, children=ch)
+            par = "@PARALLEL" if ctx.AT_PARALLEL() else ""
+            return make_node("rule", "switchStmt", ctx, summary=par, children=ch)
 
         def visitCaseClause(self, ctx):
             vals = [self.visit(e) for e in ctx.exprList().expr()]
@@ -492,36 +490,6 @@ def _build_ast_tree_json(source_code: str):
         def visitDefaultClause(self, ctx):
             body = self._stmts(ctx.statement())
             return make_node("rule", "defaultClause", ctx, children=body)
-
-        def visitForRangeStmt(self, ctx):
-            v = ctx.ID().getText() if ctx.ID() else "i"
-            s = ctx.numLit(0).getText() if ctx.numLit(0) else "0"
-            e = ctx.numLit(1).getText() if ctx.numLit(1) else "0"
-            return make_node("rule", "forStmt", ctx, alt="ForRange", summary=f"{v} in ({s}, {e})", children=self._stmts(ctx.statement()))
-
-        def visitForCStyleStmt(self, ctx):
-            ch = []
-            if ctx.forInit():
-                ch.append(self.visit(ctx.forInit()))
-            if ctx.expr():
-                ch.append(self.visit(ctx.expr()))
-            if ctx.forStep():
-                ch.append(self.visit(ctx.forStep()))
-            ch.extend(self._stmts(ctx.statement()))
-            return make_node("rule", "forStmt", ctx, alt="ForCStyle", children=ch)
-
-        def visitForInit(self, ctx):
-            return self.visit(ctx.varDecl() if ctx.varDecl() else ctx.assignStmt())
-
-        def visitForStep(self, ctx):
-            if ctx.incDecStmt():
-                return self.visit(ctx.incDecStmt())
-            if ctx.augAssignStmt():
-                return self.visit(ctx.augAssignStmt())
-            return self.visit(ctx.assignStmt())
-
-        def visitWhileStmt(self, ctx):
-            return make_node("rule", "whileStmt", ctx, children=[self.visit(ctx.expr())] + self._stmts(ctx.statement()))
 
         def visitUnaryExpr(self, ctx):
             return make_node("rule", "UnaryOp", ctx, summary=ctx.getChild(0).getText(), children=[self.visit(ctx.expr())])

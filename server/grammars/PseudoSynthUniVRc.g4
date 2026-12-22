@@ -1,6 +1,6 @@
 // =============================================================================
 // PseudoSynthUniVRc.g4 — Lightweight Educational Grammar for CAD Course Students
-// Designed for HLS Projects: CDFG Construction, ASAP/ALAP, FDS, SDC, & Binding
+// Designed for HLS Projects: CFG/DFG Construction, ASAP/ALAP, FDS, SDC, & Binding
 // =============================================================================
 grammar PseudoSynthUniVRc;
 
@@ -40,8 +40,6 @@ statement
     | incDecStmt SEMI
     | ifStmt
     | switchStmt
-    | forStmt
-    | whileStmt
     | SEMI
     ;
 
@@ -75,13 +73,13 @@ incDecStmt
     ;
 
 ifStmt
-    : IF LPAREN expr RPAREN LBRACE statement* RBRACE
+    : AT_PARALLEL? IF LPAREN expr RPAREN LBRACE statement* RBRACE
       (ELIF LPAREN expr RPAREN LBRACE statement* RBRACE)*
       (ELSE LBRACE statement* RBRACE)?
     ;
 
 switchStmt
-    : SWITCH LPAREN expr RPAREN LBRACE caseClause* defaultClause? RBRACE
+    : AT_PARALLEL? SWITCH LPAREN expr RPAREN LBRACE caseClause* defaultClause? RBRACE
     ;
 
 caseClause
@@ -90,26 +88,6 @@ caseClause
 
 defaultClause
     : DEFAULT LBRACE statement* RBRACE
-    ;
-
-forStmt
-    : FOR LPAREN ID IN LPAREN numLit COMMA numLit RPAREN RPAREN LBRACE statement* RBRACE   # ForRangeStmt
-    | FOR LPAREN forInit? SEMI expr? SEMI forStep? RPAREN LBRACE statement* RBRACE        # ForCStyleStmt
-    ;
-
-forInit
-    : varDecl
-    | assignStmt
-    ;
-
-forStep
-    : incDecStmt
-    | augAssignStmt
-    | assignStmt
-    ;
-
-whileStmt
-    : WHILE LPAREN expr RPAREN LBRACE statement* RBRACE
     ;
 
 typeDesc
@@ -191,8 +169,6 @@ ELSE: 'else';
 SWITCH: 'switch';
 CASE: 'case';
 DEFAULT: 'default';
-FOR: 'for';
-WHILE: 'while';
 
 IN: 'in';
 OUT: 'out';
@@ -209,8 +185,9 @@ MIN: 'min';
 MAX: 'max';
 ABS: 'abs';
 
-// Directive
+// Directives & Attributes
 AT_MODULE: '@' [mM][oO][dD][uU][lL][eE];
+AT_PARALLEL: '@' [pP][aA][rR][aA][lL][lL][eE][lL];
 
 // Multi-char Operators (before single-char)
 AUGOP: '+=' | '-=';

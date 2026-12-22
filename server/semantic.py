@@ -316,10 +316,6 @@ def analyze_semantics(root_ctx, parser_cls) -> List[dict]:
                 self.check_if(s_ctx.ifStmt())
             elif s_ctx.switchStmt():
                 self.check_switch(s_ctx.switchStmt())
-            elif s_ctx.forStmt():
-                self.check_for(s_ctx.forStmt())
-            elif s_ctx.whileStmt():
-                self.check_while(s_ctx.whileStmt())
 
         def check_var_decl(self, ctx):
             id_tok = ctx.ID().getSymbol()
@@ -504,55 +500,6 @@ def analyze_semantics(root_ctx, parser_cls) -> List[dict]:
                 for s in ctx.defaultClause().statement():
                     self.check_stmt(s)
                 self.pop_scope()
-
-        def check_for(self, ctx):
-            if isinstance(ctx, parser_cls.ForRangeStmtContext):
-                s_val = int(ctx.numLit(0).getText())
-                e_val = int(ctx.numLit(1).getText())
-                if s_val >= e_val:
-                    warn(_ctx_span(ctx), f"Range loop ({s_val}, {e_val}) executes 0 times (start >= end).")
-                id_tok = ctx.ID().getSymbol()
-                sl, sc, el, ec = _token_span(id_tok)
-                self.push_scope()
-                self.declare(
-                    _Symbol(id_tok.text, "loop_var", _TypeInfo("int"), sl, sc, el, ec, assigned=True),
-                    allow_shadow_outer=True,
-                )
-                for s in ctx.statement():
-                    self.check_stmt(s)
-                self.pop_scope()
-            else:
-                self.push_scope()
-                if ctx.forInit():
-                    fi = ctx.forInit()
-                    if fi.varDecl():
-                        self.check_var_decl(fi.varDecl())
-                    elif fi.assignStmt():
-                        self.check_assign(fi.assignStmt())
-                if ctx.expr():
-                    cond_ti = self.check_expr(ctx.expr())
-                    if cond_ti.is_array:
-                        err_type(_ctx_span(ctx.expr()), f"Loop condition cannot be an array ('{cond_ti.fmt()}').")
-                if ctx.forStep():
-                    fs = ctx.forStep()
-                    if fs.incDecStmt():
-                        self.check_inc_dec(fs.incDecStmt())
-                    elif fs.augAssignStmt():
-                        self.check_aug_assign(fs.augAssignStmt())
-                    elif fs.assignStmt():
-                        self.check_assign(fs.assignStmt())
-                for s in ctx.statement():
-                    self.check_stmt(s)
-                self.pop_scope()
-
-        def check_while(self, ctx):
-            cond_ti = self.check_expr(ctx.expr())
-            if cond_ti.is_array:
-                err_type(_ctx_span(ctx.expr()), f"while condition cannot be an array ('{cond_ti.fmt()}').")
-            self.push_scope()
-            for s in ctx.statement():
-                self.check_stmt(s)
-            self.pop_scope()
 
         def check_expr(self, ctx) -> _TypeInfo:
             if ctx is None:

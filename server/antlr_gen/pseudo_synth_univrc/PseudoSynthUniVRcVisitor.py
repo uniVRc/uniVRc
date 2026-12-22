@@ -1,4 +1,4 @@
-# Generated from PseudoSynthUniVRc.g4 by ANTLR 4.13.2
+# Generated from /mnt/d/UT.CE/CAD/univrc/DSL/univrc-extension/server/grammars/PseudoSynthUniVRc.g4 by ANTLR 4.13.2
 from antlr4 import *
 if "." in __name__:
     from .PseudoSynthUniVRcParser import PseudoSynthUniVRcParser
@@ -96,31 +96,6 @@ class PseudoSynthUniVRcVisitor(ParseTreeVisitor):
 
     # Visit a parse tree produced by PseudoSynthUniVRcParser#defaultClause.
     def visitDefaultClause(self, ctx:PseudoSynthUniVRcParser.DefaultClauseContext):
-        return self.visitChildren(ctx)
-
-
-    # Visit a parse tree produced by PseudoSynthUniVRcParser#ForRangeStmt.
-    def visitForRangeStmt(self, ctx:PseudoSynthUniVRcParser.ForRangeStmtContext):
-        return self.visitChildren(ctx)
-
-
-    # Visit a parse tree produced by PseudoSynthUniVRcParser#ForCStyleStmt.
-    def visitForCStyleStmt(self, ctx:PseudoSynthUniVRcParser.ForCStyleStmtContext):
-        return self.visitChildren(ctx)
-
-
-    # Visit a parse tree produced by PseudoSynthUniVRcParser#forInit.
-    def visitForInit(self, ctx:PseudoSynthUniVRcParser.ForInitContext):
-        return self.visitChildren(ctx)
-
-
-    # Visit a parse tree produced by PseudoSynthUniVRcParser#forStep.
-    def visitForStep(self, ctx:PseudoSynthUniVRcParser.ForStepContext):
-        return self.visitChildren(ctx)
-
-
-    # Visit a parse tree produced by PseudoSynthUniVRcParser#whileStmt.
-    def visitWhileStmt(self, ctx:PseudoSynthUniVRcParser.WhileStmtContext):
         return self.visitChildren(ctx)
 
 

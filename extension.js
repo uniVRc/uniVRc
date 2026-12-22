@@ -22,9 +22,14 @@ const HOVER_DOCS = {
         desc: 'Mandatory prefix that declares a `uniVRc` module with `in`/`out` ports. Multiple modules are allowed per file.',
         example: '@MODULE\nMyDesign(in unsigned<16> a, in unsigned<16> b, out unsigned<16> y) {\n    int s = a + b;\n    y = s;\n}'
     },
+    '@PARALLEL': {
+        title: '@PARALLEL — Parallel (Non-Priority) Conditional',
+        desc: 'Marks an `if`/`elif`/`else` or `switch` statement to be synthesized as a flat parallel mux (`PMUX`) instead of a priority mux chain. Case-insensitive.',
+        example: '@PARALLEL if (mode == 0) {\n    y = a;\n} elif (mode == 1) {\n    y = b;\n} else {\n    y = 0;\n}'
+    },
     'in': {
-        title: 'in — Input Port / Range Keyword',
-        desc: 'Declares an input port on a module, or iterates over a constant numeric range in `for (i in (0, 8)) { ... }`.',
+        title: 'in — Input Port',
+        desc: 'Declares an input port on a module.',
         example: 'in unsigned<16> data_in'
     },
     'out': {
@@ -71,16 +76,6 @@ const HOVER_DOCS = {
         title: 'else — Alternate Branch',
         desc: 'Executes when preceding `if`/`elif` conditions are false.',
         example: 'if (sel) {\n    y = a;\n} else {\n    y = b;\n}'
-    },
-    'for': {
-        title: 'for — Loop Statement',
-        desc: 'Supports constant numeric range form (`for (i in (0, 8)) { ... }`) and C-style form (`for (int i = 0; i < N; i++) { ... }`).',
-        example: 'for (i in (0, 4)) {\n    acc += arr[i];\n}'
-    },
-    'while': {
-        title: 'while — Conditional Loop',
-        desc: 'Repeats the block while the condition evaluates to true.',
-        example: 'while (k < n) {\n    acc += a;\n    k++;\n}'
     },
     'switch': {
         title: 'switch / case / default — Multi-way Branch',
@@ -130,7 +125,7 @@ const HOVER_DOCS = {
 };
 
 const RESERVED_KEYWORDS = new Set([
-    'if', 'elif', 'else', 'switch', 'case', 'default', 'for', 'while',
+    'if', 'elif', 'else', 'switch', 'case', 'default',
     'in', 'out', 'int', 'bool', 'unsigned', 'signed',
     'true', 'false', 'min', 'max', 'abs'
 ]);
@@ -334,7 +329,7 @@ const FORMAT_BINARY_OPS = new Set([
     '&', '|', '^', '&&', '||', '?', ':'
 ]);
 
-const FORMAT_SPACE_BEFORE_LPAREN = new Set(['if', 'elif', 'switch', 'case', 'for', 'while']);
+const FORMAT_SPACE_BEFORE_LPAREN = new Set(['if', 'elif', 'switch', 'case']);
 
 function tokenizeCodeSegment(code) {
     const tokens = [];
