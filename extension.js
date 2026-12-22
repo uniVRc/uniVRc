@@ -676,13 +676,21 @@ function activate(context) {
 
                 diagnosticCollection.set(document.uri, diags);
 
-                if (diags.length === 0) {
+                const errCount = diags.filter(d => d.severity === vscode.DiagnosticSeverity.Error).length;
+                const warnCount = diags.filter(d => d.severity === vscode.DiagnosticSeverity.Warning).length;
+
+                if (errCount === 0 && warnCount === 0) {
                     statusBarItem.text = '$(check) uniVRc: Valid';
-                    statusBarItem.tooltip = `uniVRc Syntax: 0 errors (${pythonCmd})`;
+                    statusBarItem.tooltip = `uniVRc: 0 errors, 0 warnings (${pythonCmd})`;
                     statusBarItem.command = 'univrc.checkSyntax';
+                } else if (errCount === 0) {
+                    statusBarItem.text = `$(warning) uniVRc: ${warnCount} warning(s)`;
+                    statusBarItem.tooltip = 'Semantic warnings detected. Click to view in Problems panel.';
+                    statusBarItem.command = 'workbench.actions.view.problems';
                 } else {
-                    statusBarItem.text = `$(error) uniVRc: ${diags.length} error(s)`;
-                    statusBarItem.tooltip = 'Syntax errors detected. Click to view in Problems panel.';
+                    const extra = warnCount > 0 ? `, ${warnCount} warning(s)` : '';
+                    statusBarItem.text = `$(error) uniVRc: ${errCount} error(s)${extra}`;
+                    statusBarItem.tooltip = 'Errors detected. Click to view in Problems panel.';
                     statusBarItem.command = 'workbench.actions.view.problems';
                 }
                 statusBarItem.show();

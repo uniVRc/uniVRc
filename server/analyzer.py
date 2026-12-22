@@ -85,6 +85,21 @@ def _run_parse(source_code: str):
 
     tree = parser.program()
     diagnostics = lexer_listener.errors + parser_listener.errors
+    if not diagnostics:
+        try:
+            from semantic import analyze_semantics
+            diagnostics.extend(analyze_semantics(tree, PseudoSynthUniVRcParser))
+        except Exception as sem_err:
+            diagnostics.append(
+                {
+                    "line": 1,
+                    "column": 1,
+                    "endLine": 1,
+                    "endColumn": 1,
+                    "message": f"[uniVRc] Semantic Analyzer Error: {sem_err}",
+                    "severity": "warning",
+                }
+            )
     return tree, parser, diagnostics, ErrorNodeImpl, TerminalNodeImpl
 
 
