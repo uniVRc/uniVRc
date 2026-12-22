@@ -296,11 +296,324 @@ def build_parse_tree_json(source_code: str):
     }
 
 
+def _build_ast_tree_json(source_code: str):
+    """Parse uniVRc source code and return a compact typed AST as tree JSON."""
+    if not source_code.strip():
+        return {
+            "tree": None,
+            "diagnostics": [],
+            "stats": {"rules": 0, "tokens": 0, "modules": 0, "depth": 0, "errors": 0},
+        }
+
+    try:
+        root_ctx, parser, diagnostics, _, _ = _run_parse(source_code)
+        from antlr_gen.pseudo_synth_univrc.PseudoSynthUniVRcParser import PseudoSynthUniVRcParser
+        from antlr_gen.pseudo_synth_univrc.PseudoSynthUniVRcVisitor import PseudoSynthUniVRcVisitor
+    except Exception as err:
+        return {
+            "tree": None,
+            "diagnostics": [
+                {
+                    "line": 1,
+                    "column": 1,
+                    "endLine": 1,
+                    "endColumn": 1,
+                    "message": f"[uniVRc] AST Error: {err}",
+                    "severity": "error",
+                }
+            ],
+            "stats": {"rules": 0, "tokens": 0, "modules": 0, "depth": 0, "errors": 1},
+        }
+
+    next_id = 0
+
+    def span_of(ctx):
+        st = getattr(ctx, "start", None)
+        sp = getattr(ctx, "stop", None) or st
+        sl = st.line if st else 1
+        sc = (st.column + 1) if st else 1
+        el = sp.line if sp else sl
+        slen = len(sp.text) if (sp and sp.text) else 1
+        ec = (sp.column + 1 + slen) if sp else sc + 1
+        return sl, sc, el, ec
+
+    def make_node(kind, name, ctx=None, *, text="", summary="", alt="", children=None):
+        nonlocal next_id
+        nid = next_id
+        next_id += 1
+        ch = [c for c in (children or []) if c is not None]
+        desc = sum(1 + c["descendants"] for c in ch)
+        sl, sc, el, ec = span_of(ctx) if ctx is not None else (1, 1, 1, 2)
+        return {
+            "id": nid,
+            "kind": kind,
+            "name": name,
+            "text": text,
+            "summary": summary,
+            "alt": alt,
+            "isPunct": False,
+            "line": sl,
+            "column": sc,
+            "endLine": el,
+            "endColumn": ec,
+            "descendants": desc,
+            "children": ch,
+        }
+
+    class AstBuilder(PseudoSynthUniVRcVisitor):
+        def _stmts(self, stmt_ctxs):
+            out = []
+            for sc in stmt_ctxs:
+                nd = self.visit(sc)
+                if nd is not None:
+                    out.append(nd)
+            return out
+
+        def visitProgram(self, ctx):
+            mods = [self.visit(m) for m in ctx.moduleDef()]
+            return make_node("rule", "Program", ctx, summary=f"{len(mods)} module(s)", children=mods)
+
+        def visitModuleDef(self, ctx):
+            mname = ctx.ID().getText() if ctx.ID() else "<unnamed>"
+            ports = self.visit(ctx.portList()) if ctx.portList() else []
+            body = self._stmts(ctx.statement())
+            ports_node = make_node("rule", "Ports", ctx, summary=f"{len(ports)} port(s)", children=ports)
+            body_node = make_node("rule", "Body", ctx, summary=f"{len(body)} stmt(s)", children=body)
+            return make_node("rule", "moduleDef", ctx, summary=mname, children=[ports_node, body_node])
+
+        def visitPortList(self, ctx):
+            return [self.visit(p) for p in ctx.portDecl()]
+
+        def visitPortDecl(self, ctx):
+            direction = ctx.portDir().getText() if ctx.portDir() else ""
+            t_str = ctx.typeDesc().getText() if ctx.typeDesc() else "untyped"
+            pname = ctx.ID().getText() if ctx.ID() else "?"
+            arr = ctx.arrayDim().getText() if ctx.arrayDim() else ""
+            return make_node("rule", "portDecl", ctx, summary=f"{direction} {t_str} {pname}{arr}".strip())
+
+        def visitStatement(self, ctx):
+            for rule in (ctx.varDecl, ctx.assignStmt, ctx.augAssignStmt, ctx.incDecStmt,
+                         ctx.ifStmt, ctx.switchStmt, ctx.forStmt, ctx.whileStmt):
+                sub = rule()
+                if sub:
+                    return self.visit(sub)
+            return None
+
+        def visitVarDecl(self, ctx):
+            t_str = ctx.typeDesc().getText() if ctx.typeDesc() else ""
+            vname = ctx.ID().getText() if ctx.ID() else "?"
+            arr = ctx.arrayDim().getText() if ctx.arrayDim() else ""
+            ch = [self.visit(ctx.expr())] if ctx.expr() else []
+            return make_node("rule", "varDecl", ctx, summary=f"{t_str} {vname}{arr}".strip(), children=ch)
+
+        def visitScalarLvalue(self, ctx):
+            name = ctx.ID().getText() if ctx.ID() else "?"
+            idxs = ctx.indexExpr()
+            if not idxs:
+                return make_node("token", "ScalarLValue", ctx, text=name)
+            if len(idxs) == 1:
+                return make_node("rule", "IndexLValue", ctx, summary=name, children=[self.visit(idxs[0])])
+            return make_node("rule", "SliceLValue", ctx, summary=name, children=[self.visit(idxs[0]), self.visit(idxs[1])])
+
+        def visitLvalue(self, ctx):
+            if ctx.scalarLvalue():
+                return self.visit(ctx.scalarLvalue())
+            return make_node("rule", "ConcatLValue", ctx, children=[self.visit(lv) for lv in ctx.lvalueList().lvalue()])
+
+        def visitAssignStmt(self, ctx):
+            return make_node("rule", "assignStmt", ctx, summary="=", children=[self.visit(ctx.lvalue()), self.visit(ctx.expr())])
+
+        def visitAugAssignStmt(self, ctx):
+            return make_node("rule", "augAssignStmt", ctx, summary=ctx.AUGOP().getText(), children=[self.visit(ctx.scalarLvalue()), self.visit(ctx.expr())])
+
+        def visitIncDecStmt(self, ctx):
+            return make_node("rule", "incDecStmt", ctx, summary=ctx.INCOP().getText(), children=[self.visit(ctx.scalarLvalue())])
+
+        def visitIfStmt(self, ctx):
+            exprs = [self.visit(e) for e in ctx.expr()]
+            blocks = []
+            cur = None
+            for child in ctx.children:
+                txt = child.getText()
+                if txt == "{":
+                    cur = []
+                elif txt == "}":
+                    blocks.append(cur)
+                    cur = None
+                elif cur is not None and isinstance(child, PseudoSynthUniVRcParser.StatementContext):
+                    nd = self.visit(child)
+                    if nd is not None:
+                        cur.append(nd)
+            children = []
+            if exprs:
+                children.append(make_node("rule", "Cond", ctx.expr(0), children=[exprs[0]]))
+            if blocks:
+                children.append(make_node("rule", "Then", ctx, summary=f"{len(blocks[0])} stmt(s)", children=blocks[0]))
+            elif_count = len(ctx.ELIF())
+            for i in range(elif_count):
+                ec_ch = []
+                if 1 + i < len(exprs):
+                    ec_ch.append(exprs[1 + i])
+                if 1 + i < len(blocks):
+                    ec_ch.extend(blocks[1 + i])
+                children.append(make_node("rule", f"Elif", ctx, summary=f"#{i}", children=ec_ch))
+            if ctx.ELSE() and (1 + elif_count) < len(blocks):
+                eb = blocks[1 + elif_count]
+                children.append(make_node("rule", "Else", ctx, summary=f"{len(eb)} stmt(s)", children=eb))
+            return make_node("rule", "ifStmt", ctx, children=children)
+
+        def visitSwitchStmt(self, ctx):
+            ch = [self.visit(ctx.expr())]
+            ch.extend(self.visit(c) for c in ctx.caseClause())
+            if ctx.defaultClause():
+                ch.append(self.visit(ctx.defaultClause()))
+            return make_node("rule", "switchStmt", ctx, children=ch)
+
+        def visitCaseClause(self, ctx):
+            vals = [self.visit(e) for e in ctx.exprList().expr()]
+            body = self._stmts(ctx.statement())
+            return make_node("rule", "caseClause", ctx, summary=f"{len(vals)} val(s)", children=vals + body)
+
+        def visitDefaultClause(self, ctx):
+            body = self._stmts(ctx.statement())
+            return make_node("rule", "defaultClause", ctx, children=body)
+
+        def visitForRangeStmt(self, ctx):
+            v = ctx.ID().getText() if ctx.ID() else "i"
+            s = ctx.numLit(0).getText() if ctx.numLit(0) else "0"
+            e = ctx.numLit(1).getText() if ctx.numLit(1) else "0"
+            return make_node("rule", "forStmt", ctx, alt="ForRange", summary=f"{v} in ({s}, {e})", children=self._stmts(ctx.statement()))
+
+        def visitForCStyleStmt(self, ctx):
+            ch = []
+            if ctx.forInit():
+                ch.append(self.visit(ctx.forInit()))
+            if ctx.expr():
+                ch.append(self.visit(ctx.expr()))
+            if ctx.forStep():
+                ch.append(self.visit(ctx.forStep()))
+            ch.extend(self._stmts(ctx.statement()))
+            return make_node("rule", "forStmt", ctx, alt="ForCStyle", children=ch)
+
+        def visitForInit(self, ctx):
+            return self.visit(ctx.varDecl() if ctx.varDecl() else ctx.assignStmt())
+
+        def visitForStep(self, ctx):
+            if ctx.incDecStmt():
+                return self.visit(ctx.incDecStmt())
+            if ctx.augAssignStmt():
+                return self.visit(ctx.augAssignStmt())
+            return self.visit(ctx.assignStmt())
+
+        def visitWhileStmt(self, ctx):
+            return make_node("rule", "whileStmt", ctx, children=[self.visit(ctx.expr())] + self._stmts(ctx.statement()))
+
+        def visitUnaryExpr(self, ctx):
+            return make_node("rule", "UnaryOp", ctx, summary=ctx.getChild(0).getText(), children=[self.visit(ctx.expr())])
+
+        def _bin(self, ctx):
+            return make_node("rule", "BinaryOp", ctx, summary=ctx.getChild(1).getText(), children=[self.visit(ctx.getChild(0)), self.visit(ctx.getChild(2))])
+
+        visitMulExpr = _bin
+        visitAddExpr = _bin
+        visitShiftExpr = _bin
+        visitRelExpr = _bin
+        visitEqExpr = _bin
+        visitBitAndExpr = _bin
+        visitBitXorExpr = _bin
+        visitBitOrExpr = _bin
+        visitLogicAndExpr = _bin
+        visitLogicOrExpr = _bin
+        visitIdxMulExpr = _bin
+        visitIdxAddExpr = _bin
+        visitIdxShiftExpr = _bin
+
+        def visitTernaryExpr(self, ctx):
+            return make_node("rule", "TernaryOp", ctx, summary="?:", children=[self.visit(ctx.expr(0)), self.visit(ctx.expr(1)), self.visit(ctx.expr(2))])
+
+        def visitPostfixExprRule(self, ctx): return self.visit(ctx.postfixExpr())
+        def visitIdxParenExpr(self, ctx): return self.visit(ctx.indexExpr())
+        def visitIdxPostfixExpr(self, ctx): return self.visit(ctx.postfixExpr())
+        def visitAtomExpr(self, ctx): return self.visit(ctx.atom())
+        def visitConcatExprRule(self, ctx): return self.visit(ctx.concatExpr())
+        def visitBuiltinExpr(self, ctx): return self.visit(ctx.builtinCall())
+        def visitParenExpr(self, ctx): return self.visit(ctx.expr())
+
+        def visitArrayElemSliceExpr(self, ctx):
+            return make_node("rule", "ArrayElemSlice", ctx, children=[self.visit(ctx.atom()), self.visit(ctx.indexExpr(0)), self.visit(ctx.indexExpr(1)), self.visit(ctx.indexExpr(2))])
+
+        def visitSliceExpr(self, ctx):
+            return make_node("rule", "SliceExpr", ctx, summary="hi:lo", children=[self.visit(ctx.atom()), self.visit(ctx.indexExpr(0)), self.visit(ctx.indexExpr(1))])
+
+        def visitArrayIndexExpr(self, ctx):
+            return make_node("rule", "IndexExpr", ctx, summary="[]", children=[self.visit(ctx.atom()), self.visit(ctx.indexExpr())])
+
+        def visitBoolLitExpr(self, ctx):
+            return make_node("token", "BoolLit", ctx, text=ctx.getText())
+
+        def visitIdExpr(self, ctx):
+            return make_node("token", "Identifier", ctx, text=ctx.ID().getText())
+
+        def visitNumExpr(self, ctx):
+            return make_node("token", "NumberLit", ctx, text=ctx.numLit().getText())
+
+        def visitConcatList(self, ctx):
+            return make_node("rule", "Concat", ctx, summary="${...}", children=[self.visit(e) for e in ctx.exprList().expr()])
+
+        def visitConcatRep(self, ctx):
+            cnt_txt = ctx.POS_INT().getText() if ctx.POS_INT() else ctx.ID().getText()
+            return make_node("rule", "Replication", ctx, summary=f"{cnt_txt}{{}}", children=[self.visit(ctx.expr())])
+
+        def visitMinMaxCall(self, ctx):
+            return make_node("rule", "BuiltinCall", ctx, summary=ctx.getChild(0).getText(), children=[self.visit(ctx.expr(0)), self.visit(ctx.expr(1))])
+
+        def visitAbsCall(self, ctx):
+            return make_node("rule", "BuiltinCall", ctx, summary="abs", children=[self.visit(ctx.expr())])
+
+        def visitErrorNode(self, node):
+            tok = node.getSymbol()
+            return make_node("error", "ERROR", text=(tok.text if tok and tok.text else "<error>"))
+
+    try:
+        ast_tree = AstBuilder().visit(root_ctx)
+    except Exception as err:
+        return {
+            "tree": None,
+            "diagnostics": diagnostics + [{
+                "line": 1, "column": 1, "endLine": 1, "endColumn": 1,
+                "message": f"[uniVRc] AST Error: {err}", "severity": "error",
+            }],
+            "stats": {"rules": 0, "tokens": 0, "modules": 0, "depth": 0, "errors": 1},
+        }
+
+    stats = {"rules": 0, "tokens": 0, "modules": 0, "depth": 0, "errors": 0}
+
+    def tally(nd, d):
+        if nd is None:
+            return
+        if d > stats["depth"]:
+            stats["depth"] = d
+        if nd["kind"] == "error":
+            stats["errors"] += 1
+        elif nd["kind"] == "token":
+            stats["tokens"] += 1
+        else:
+            stats["rules"] += 1
+            if nd["name"] == "moduleDef":
+                stats["modules"] += 1
+        for c in nd["children"]:
+            tally(c, d + 1)
+
+    tally(ast_tree, 0)
+    return {"tree": ast_tree, "diagnostics": diagnostics, "stats": stats}
+
+
 def main():
     parser = argparse.ArgumentParser(description="uniVRc Syntax Analyzer")
     parser.add_argument("--file", help="Path to .vr file to analyze")
     parser.add_argument("--stdin", action="store_true", help="Read source code from standard input")
     parser.add_argument("--tree", action="store_true", help="Output ANTLR4 parse tree as JSON")
+    parser.add_argument("--ast", action="store_true", help="Output typed uniVRc AST as JSON")
     args = parser.parse_args()
 
     source = ""
@@ -321,7 +634,7 @@ def main():
                     "severity": "error",
                 }
             ]
-            if args.tree:
+            if args.tree or args.ast:
                 print(json.dumps({"tree": None, "diagnostics": err, "stats": {"rules": 0, "tokens": 0, "modules": 0, "depth": 0, "errors": 1}}))
             else:
                 print(json.dumps(err))
@@ -329,7 +642,9 @@ def main():
     elif not sys.stdin.isatty():
         source = sys.stdin.read()
 
-    if args.tree:
+    if args.ast:
+        print(json.dumps(_build_ast_tree_json(source)))
+    elif args.tree:
         print(json.dumps(build_parse_tree_json(source)))
     else:
         print(json.dumps(analyze_code(source)))

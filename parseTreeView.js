@@ -18,9 +18,11 @@ function escapeHtml(text) {
         .replace(/"/g, '&quot;');
 }
 
-function buildParseTreeHtml(fileName, payloadJson) {
+function buildParseTreeHtml(fileName, payloadJson, modeLabel = 'Parse Tree') {
     const nonce = getNonce();
     const safeTitle = escapeHtml(fileName || 'uniVRc');
+    const safeMode = escapeHtml(modeLabel || 'Parse Tree');
+    const isAst = modeLabel === 'AST';
     // Safely embed JSON inside inline <script>
     const safeJson = String(payloadJson || '{}')
         .replace(/</g, '\\u003c')
@@ -33,7 +35,7 @@ function buildParseTreeHtml(fileName, payloadJson) {
 <meta charset="UTF-8" />
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'nonce-${nonce}';" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>uniVRc Parse Tree — ${safeTitle}</title>
+<title>uniVRc ${safeMode} — ${safeTitle}</title>
 <style>
   :root {
     --bg: var(--vscode-editor-background, #1e1e1e);
@@ -326,7 +328,7 @@ function buildParseTreeHtml(fileName, payloadJson) {
     <span class="sep"></span>
     <button id="btnOrientation" title="Toggle vertical / horizontal layout">Top-Down</button>
     <button id="btnEdges" title="Toggle curved / orthogonal edges">Curved</button>
-    <button id="btnPunct" class="active" title="Hide punctuation tokens (; , ( ) { } [ ] :)">No Punct</button>
+    ${isAst ? '' : '<button id="btnPunct" class="active" title="Hide punctuation tokens (; , ( ) { } [ ] :)">No Punct</button>'}
     <span class="sep"></span>
     <button id="btnZoomOut" title="Zoom out">−</button>
     <button id="btnZoomIn" title="Zoom in">+</button>
@@ -364,7 +366,7 @@ function buildParseTreeHtml(fileName, payloadJson) {
   const STRUCT_RULES = new Set([
     'ifStmt', 'switchStmt', 'caseClause', 'defaultClause',
     'forStmt', 'whileStmt', 'portDecl', 'varDecl', 'assignStmt',
-    'augAssignStmt', 'incDecStmt'
+    'augAssignStmt', 'incDecStmt', 'TernaryOp', 'Then', 'Else', 'Elif', 'Cond'
   ]);
 
   let payload = ${safeJson};
@@ -855,7 +857,7 @@ function buildParseTreeHtml(fileName, payloadJson) {
     render();
   });
 
-  btnPunct.addEventListener('click', () => {
+  btnPunct && btnPunct.addEventListener('click', () => {
     hidePunct = !hidePunct;
     btnPunct.classList.toggle('active', hidePunct);
     btnPunct.textContent = hidePunct ? 'No Punct' : 'All Tokens';

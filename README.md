@@ -68,7 +68,7 @@ BytePacker(
 ## Extension Features
 
 - **Real-Time ANTLR4 Diagnostics:** Validates `.vr` files on open, edit (400ms debounce), save, and settings change; displays errors with `[uniVRc]` in the `Problems` panel and status in the status bar (`uniVRc: Valid` / `uniVRc: N error(s)`).
-- **Interactive ANTLR4 Parse Tree Visualizer:** 100% offline SVG parse tree viewer (accessible from the editor title bar icon, right-click menu, or `uniVRc: Show Parse Tree`) with **collapsible/expandable rule nodes** (`+`/`−` badge or double-click), **Fold Modules** (for multi-module files), **Expand All / Collapse All**, Top-Down / Left-Right orientation, Curved / Orthogonal edges, punctuation hiding, search with auto-expand, pan & zoom, click-to-jump to source, live refresh on save, and standalone **SVG export**.
+- **Interactive Parse Tree & AST Visualizers:** 100% offline SVG viewers (accessible from the editor title bar icons, right-click menu, `uniVRc: Show Parse Tree`, or `uniVRc: Show AST`) with **collapsible/expandable nodes** (`+`/`−` badge or double-click), **Fold Modules**, **Expand All / Collapse All**, Top-Down / Left-Right orientation, Curved / Orthogonal edges, punctuation hiding (Parse Tree mode), search with auto-expand, pan & zoom, click-to-jump to source, live refresh on save, and standalone **SVG export**.
 - **Syntax Highlighting:** Highlights comments, `@MODULE`, integer & boolean literals, `if`/`elif`/`else`/`switch`/`case`/`default`/`for`/`while`, `in`/`out`, types, built-ins, augmented/logical/bitwise/arithmetic/concat operators, and calls.
 - **File Icon Theme:** Dedicated `uniVRc File Icons` theme for `.vr` / `.VR` files.
 - **Document Outline (Symbols):** Lists all modules in a file along with their ports and local variable declarations (single-line, multi-line, and 1D arrays).
@@ -103,6 +103,7 @@ Works on **Windows**, **WSL**, **Linux**, and **macOS**.
 | :--- | :--- |
 | `uniVRc: Check Syntax of Active File` | Manually re-runs syntax validation on the active `.vr` file |
 | `uniVRc: Show Parse Tree` | Opens the interactive offline SVG ANTLR4 Parse Tree visualizer beside the editor |
+| `uniVRc: Show AST` | Opens the interactive offline SVG compact typed AST visualizer beside the editor |
 
 | Setting | Default | Description |
 | :--- | :--- | :--- |

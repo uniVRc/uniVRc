@@ -10,6 +10,8 @@ let debounceTimer;
 let cachedPythonCmd = null;
 let parseTreePanel = null;
 let parseTreeDocUri = null;
+let astPanel = null;
+let astDocUri = null;
 
 // ============================================================================
 // 1. Hover Documentation Knowledge Base (uniVRc)
@@ -733,7 +735,10 @@ function activate(context) {
         if (doc.languageId === 'univrc') {
             runDiagnostics(doc);
             if (parseTreePanel && parseTreeDocUri && doc.uri.toString() === parseTreeDocUri.toString()) {
-                refreshParseTree(doc);
+                refreshTreePanel('parseTree', doc);
+            }
+            if (astPanel && astDocUri && doc.uri.toString() === astDocUri.toString()) {
+                refreshTreePanel('ast', doc);
             }
         }
     }, null, context.subscriptions);
@@ -776,21 +781,22 @@ function activate(context) {
     }));
 
     // ------------------------------------------------------------------------
-    // Interactive ANTLR4 Parse Tree Visualizer (Webview, 100% offline)
+    // Interactive Parse Tree & AST Visualizers (Webview, 100% offline)
     // ------------------------------------------------------------------------
-    function fetchParseTree(document, candidates, index, onDone) {
+    function fetchTreePayload(mode, document, candidates, index, onDone) {
         if (index >= candidates.length) {
             onDone(null, "Could not find Python with antlr4-python3-runtime. Configure 'univrc.pythonPath' in settings.");
             return;
         }
         const pythonCmd = candidates[index];
         const analyzerScript = path.join(context.extensionPath, 'server', 'analyzer.py');
-        const args = [analyzerScript, '--stdin', '--tree'];
+        const flag = mode === 'ast' ? '--ast' : '--tree';
+        const args = [analyzerScript, '--stdin', flag];
         let proc;
         try {
             proc = cp.spawn(pythonCmd, args, { windowsHide: true });
         } catch (err) {
-            fetchParseTree(document, candidates, index + 1, onDone);
+            fetchTreePayload(mode, document, candidates, index + 1, onDone);
             return;
         }
         let stdout = '';
@@ -800,12 +806,12 @@ function activate(context) {
         proc.stderr.on('data', d => { stderr += d.toString('utf8'); });
         proc.on('error', () => {
             failed = true;
-            fetchParseTree(document, candidates, index + 1, onDone);
+            fetchTreePayload(mode, document, candidates, index + 1, onDone);
         });
         proc.on('close', code => {
             if (failed) return;
             if (code !== 0 && !stdout.trim()) {
-                fetchParseTree(document, candidates, index + 1, onDone);
+                fetchTreePayload(mode, document, candidates, index + 1, onDone);
                 return;
             }
             try {
@@ -813,7 +819,7 @@ function activate(context) {
                 cachedPythonCmd = pythonCmd;
                 onDone(payload, null);
             } catch (parseErr) {
-                onDone(null, `Failed to parse ANTLR4 tree output: ${parseErr.message} ${stderr}`);
+                onDone(null, `Failed to parse ANTLR4 output: ${parseErr.message} ${stderr}`);
             }
         });
         try {
@@ -824,71 +830,88 @@ function activate(context) {
         }
     }
 
-    function refreshParseTree(document) {
-        if (!parseTreePanel || !document) return;
+    function refreshTreePanel(mode, document) {
+        const panel = mode === 'ast' ? astPanel : parseTreePanel;
+        const label = mode === 'ast' ? 'AST' : 'Parse Tree';
+        if (!panel || !document) return;
         const config = vscode.workspace.getConfiguration('univrc');
         const candidates = getPythonCandidates(config);
-        fetchParseTree(document, candidates, 0, (payload, errMsg) => {
+        fetchTreePayload(mode, document, candidates, 0, (payload, errMsg) => {
             if (errMsg) {
-                vscode.window.showErrorMessage(`uniVRc Parse Tree: ${errMsg}`);
+                vscode.window.showErrorMessage(`uniVRc ${label}: ${errMsg}`);
                 return;
             }
-            if (!parseTreePanel) return;
+            const curPanel = mode === 'ast' ? astPanel : parseTreePanel;
+            if (!curPanel) return;
             const fileName = path.basename(document.fileName || 'uniVRc');
-            parseTreePanel.title = `Parse Tree: ${fileName}`;
-            parseTreePanel.webview.postMessage({ type: 'update', payload, fileName });
+            curPanel.title = `${label}: ${fileName}`;
+            curPanel.webview.postMessage({ type: 'update', payload, fileName });
         });
     }
 
-    context.subscriptions.push(vscode.commands.registerCommand('univrc.showParseTree', () => {
+    function openTreePanel(mode) {
+        const isAst = mode === 'ast';
+        const label = isAst ? 'AST' : 'Parse Tree';
         const editor = vscode.window.activeTextEditor;
         if (!editor || editor.document.languageId !== 'univrc') {
-            vscode.window.showInformationMessage('Open a uniVRc (.vr) file to visualize its parse tree.');
+            vscode.window.showInformationMessage(`Open a uniVRc (.vr) file to visualize its ${label}.`);
             return;
         }
         const doc = editor.document;
-        parseTreeDocUri = doc.uri;
+        if (isAst) astDocUri = doc.uri;
+        else parseTreeDocUri = doc.uri;
+
         const config = vscode.workspace.getConfiguration('univrc');
         const candidates = getPythonCandidates(config);
 
-        fetchParseTree(doc, candidates, 0, (payload, errMsg) => {
+        fetchTreePayload(mode, doc, candidates, 0, (payload, errMsg) => {
             if (errMsg) {
-                vscode.window.showErrorMessage(`uniVRc Parse Tree: ${errMsg}`);
+                vscode.window.showErrorMessage(`uniVRc ${label}: ${errMsg}`);
                 return;
             }
             const fileName = path.basename(doc.fileName || 'uniVRc');
-            if (parseTreePanel) {
-                parseTreePanel.reveal(vscode.ViewColumn.Beside, true);
-                parseTreePanel.title = `Parse Tree: ${fileName}`;
-                parseTreePanel.webview.postMessage({ type: 'update', payload, fileName });
+            const existing = isAst ? astPanel : parseTreePanel;
+            if (existing) {
+                existing.reveal(vscode.ViewColumn.Beside, true);
+                existing.title = `${label}: ${fileName}`;
+                existing.webview.postMessage({ type: 'update', payload, fileName });
                 return;
             }
 
-            parseTreePanel = vscode.window.createWebviewPanel(
-                'univrcParseTree',
-                `Parse Tree: ${fileName}`,
+            const panel = vscode.window.createWebviewPanel(
+                isAst ? 'univrcAst' : 'univrcParseTree',
+                `${label}: ${fileName}`,
                 { viewColumn: vscode.ViewColumn.Beside, preserveFocus: true },
                 { enableScripts: true, retainContextWhenHidden: true }
             );
-            parseTreePanel.webview.html = buildParseTreeHtml(fileName, JSON.stringify(payload));
+            panel.webview.html = buildParseTreeHtml(fileName, JSON.stringify(payload), label);
 
-            parseTreePanel.onDidDispose(() => {
-                parseTreePanel = null;
-                parseTreeDocUri = null;
+            if (isAst) astPanel = panel;
+            else parseTreePanel = panel;
+
+            panel.onDidDispose(() => {
+                if (isAst) {
+                    astPanel = null;
+                    astDocUri = null;
+                } else {
+                    parseTreePanel = null;
+                    parseTreeDocUri = null;
+                }
             }, null, context.subscriptions);
 
-            parseTreePanel.webview.onDidReceiveMessage(async msg => {
+            panel.webview.onDidReceiveMessage(async msg => {
                 if (!msg) return;
+                const docUri = isAst ? astDocUri : parseTreeDocUri;
                 if (msg.type === 'refresh') {
                     const targetDoc = vscode.workspace.textDocuments.find(
-                        d => parseTreeDocUri && d.uri.toString() === parseTreeDocUri.toString()
+                        d => docUri && d.uri.toString() === docUri.toString()
                     ) || (vscode.window.activeTextEditor && vscode.window.activeTextEditor.document);
                     if (targetDoc && targetDoc.languageId === 'univrc') {
-                        refreshParseTree(targetDoc);
+                        refreshTreePanel(mode, targetDoc);
                     }
-                } else if (msg.type === 'jumpTo' && parseTreeDocUri) {
+                } else if (msg.type === 'jumpTo' && docUri) {
                     try {
-                        const targetDoc = await vscode.workspace.openTextDocument(parseTreeDocUri);
+                        const targetDoc = await vscode.workspace.openTextDocument(docUri);
                         const targetEditor = await vscode.window.showTextDocument(targetDoc, {
                             viewColumn: vscode.ViewColumn.One,
                             preserveFocus: false
@@ -901,28 +924,32 @@ function activate(context) {
                         targetEditor.selection = new vscode.Selection(range.start, range.end);
                         targetEditor.revealRange(range, vscode.TextEditorRevealType.InCenterIfOutsideViewport);
                     } catch (navErr) {
-                        console.error('Parse tree jumpTo error:', navErr);
+                        console.error(`${label} jumpTo error:`, navErr);
                     }
                 } else if (msg.type === 'exportSvg' && msg.content) {
-                    const baseName = parseTreeDocUri
-                        ? path.basename(parseTreeDocUri.fsPath, path.extname(parseTreeDocUri.fsPath))
+                    const baseName = docUri
+                        ? path.basename(docUri.fsPath, path.extname(docUri.fsPath))
                         : 'univrc';
-                    const defaultUri = parseTreeDocUri
-                        ? vscode.Uri.file(path.join(path.dirname(parseTreeDocUri.fsPath), `${baseName}_parse_tree.svg`))
+                    const suffix = isAst ? 'ast' : 'parse_tree';
+                    const defaultUri = docUri
+                        ? vscode.Uri.file(path.join(path.dirname(docUri.fsPath), `${baseName}_${suffix}.svg`))
                         : undefined;
                     const saveUri = await vscode.window.showSaveDialog({
                         defaultUri,
                         filters: { 'SVG Image': ['svg'] },
-                        saveLabel: 'Export Parse Tree SVG'
+                        saveLabel: `Export ${label} SVG`
                     });
                     if (saveUri) {
                         fs.writeFileSync(saveUri.fsPath, msg.content, 'utf8');
-                        vscode.window.showInformationMessage(`Saved parse tree SVG to ${path.basename(saveUri.fsPath)}`);
+                        vscode.window.showInformationMessage(`Saved ${label} SVG to ${path.basename(saveUri.fsPath)}`);
                     }
                 }
             }, null, context.subscriptions);
         });
-    }));
+    }
+
+    context.subscriptions.push(vscode.commands.registerCommand('univrc.showParseTree', () => openTreePanel('parseTree')));
+    context.subscriptions.push(vscode.commands.registerCommand('univrc.showAst', () => openTreePanel('ast')));
 
     // ------------------------------------------------------------------------
     // 4. Hover Provider
